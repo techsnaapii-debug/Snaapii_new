@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../widgets/custom_button.dart';
 import 'my_campaign_2_screen.dart';
+import '../../../models/campaign_draft.dart';
+import '../../../services/campaign_api.dart';
+import '../../../services/auth_api.dart';
 
 class PublishCampaignScreen extends StatefulWidget {
   const PublishCampaignScreen({super.key});
@@ -13,9 +16,43 @@ class PublishCampaignScreen extends StatefulWidget {
 
 class _PublishCampaignScreenState extends State<PublishCampaignScreen> {
   bool _isAgreed = false;
+  bool _isPublishing = false;
+
+  Future<void> _publish() async {
+    if (_isPublishing) return;
+    if (!_isAgreed) {
+      _notice('Please accept the terms and conditions.');
+      return;
+    }
+    final draft = CampaignDraft.current;
+    if (draft.name.isEmpty ||
+        draft.deadline.isEmpty ||
+        draft.creatorCount <= 0 ||
+        draft.budgetPerInfluencer <= 0) {
+      _notice('Please complete the campaign details before publishing.');
+      return;
+    }
+    setState(() => _isPublishing = true);
+    try {
+      await CampaignApi.create(draft);
+      draft.clear();
+      if (!mounted) return;
+      _notice('Campaign created successfully.');
+      Get.offAll(() => const MyCampaign2Screen(initialTab: 'Pending'));
+    } on ApiException catch (error) {
+      _notice(error.message);
+    } finally {
+      if (mounted) setState(() => _isPublishing = false);
+    }
+  }
+
+  void _notice(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
+    final totalCampaignBudget = CampaignDraft.current.totalBudget;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -105,9 +142,12 @@ class _PublishCampaignScreenState extends State<PublishCampaignScreen> {
                                 const SizedBox(height: 12),
                                 _buildDashedDivider(),
                                 const SizedBox(height: 16),
-                                _buildFeeRow('Primary Fee', '₹ 349'),
+                                _buildFeeRow(
+                                  'Campaign budget',
+                                  '₹ $totalCampaignBudget',
+                                ),
                                 const SizedBox(height: 12),
-                                _buildFeeRow('Fee', '+ ₹ 99'),
+                                _buildFeeRow('Platform fee', '₹ 0'),
                                 const SizedBox(height: 16),
                                 const Divider(
                                   color: Color(0xFFD6C8FF),
@@ -117,8 +157,8 @@ class _PublishCampaignScreenState extends State<PublishCampaignScreen> {
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
-                                  children: const [
-                                    Text(
+                                  children: [
+                                    const Text(
                                       'Total',
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
@@ -128,7 +168,7 @@ class _PublishCampaignScreenState extends State<PublishCampaignScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '₹ 448',
+                                      '₹ $totalCampaignBudget',
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
                                         fontSize: 16,
@@ -272,13 +312,13 @@ class _PublishCampaignScreenState extends State<PublishCampaignScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                     child: CustomButton(
-                      text: 'Proceed to Payment',
+                      text: _isPublishing
+                          ? 'Creating Campaign...'
+                          : 'Create Campaign',
                       isGradient: true,
                       width: double.infinity,
                       onTap: () {
-                        Get.to(
-                          () => const MyCampaign2Screen(initialTab: 'Pending'),
-                        );
+                        if (!_isPublishing) _publish();
                       },
                     ),
                   ),

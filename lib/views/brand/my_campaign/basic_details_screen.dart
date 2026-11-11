@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../widgets/custom_button.dart';
 import 'influencer_screen.dart';
+import '../../../models/campaign_draft.dart';
 
 class BasicDetailsScreen extends StatefulWidget {
   const BasicDetailsScreen({super.key});
@@ -12,6 +13,7 @@ class BasicDetailsScreen extends StatefulWidget {
 }
 
 class _BasicDetailsScreen extends State<BasicDetailsScreen> {
+  final _nameController = TextEditingController();
   String _selectedLocationType = '';
   String _selectedCategory = 'Select Category';
   String _selectedDeadline = '';
@@ -52,6 +54,26 @@ class _BasicDetailsScreen extends State<BasicDetailsScreen> {
     'November',
     'December',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = CampaignDraft.current;
+    _nameController.text = draft.name;
+    _selectedCategory = draft.category.isEmpty
+        ? 'Select Category'
+        : draft.category;
+    _selectedDeadline = draft.deadline;
+    _selectedLocationType = draft.locationType;
+    _selectedState = draft.state;
+    _selectedCity = draft.city;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +180,10 @@ class _BasicDetailsScreen extends State<BasicDetailsScreen> {
                               const SizedBox(height: 20),
 
                               _buildLabel('Campaign Name'),
-                              _buildInputField(hintText: 'Enter Name'),
+                              _buildInputField(
+                                controller: _nameController,
+                                hintText: 'Enter Name',
+                              ),
                               const SizedBox(height: 24),
 
                               _buildLabel('Influencer Category'),
@@ -192,6 +217,16 @@ class _BasicDetailsScreen extends State<BasicDetailsScreen> {
                         isGradient: true,
                         width: double.infinity,
                         onTap: () {
+                          final draft = CampaignDraft.current;
+                          draft.name = _nameController.text.trim();
+                          draft.category =
+                              _selectedCategory == 'Select Category'
+                              ? ''
+                              : _selectedCategory;
+                          draft.deadline = _selectedDeadline;
+                          draft.locationType = _selectedLocationType;
+                          draft.state = _selectedState;
+                          draft.city = _selectedCity;
                           Get.to(() => const InfluencerScreen());
                         },
                       ),
@@ -243,7 +278,10 @@ class _BasicDetailsScreen extends State<BasicDetailsScreen> {
     );
   }
 
-  Widget _buildInputField({required String hintText}) {
+  Widget _buildInputField({
+    required TextEditingController controller,
+    required String hintText,
+  }) {
     return Container(
       height: 48,
       decoration: BoxDecoration(
@@ -252,6 +290,7 @@ class _BasicDetailsScreen extends State<BasicDetailsScreen> {
         border: Border.all(color: const Color(0xFFD6C8FF), width: 1.5),
       ),
       child: TextField(
+        controller: controller,
         style: const TextStyle(
           fontFamily: 'Poppins',
           fontSize: 14,

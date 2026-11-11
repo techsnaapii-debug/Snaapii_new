@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../widgets/custom_button.dart';
 import 'campaign_media_screen.dart';
+import '../../../models/campaign_draft.dart';
 
 class Targeting1Screen extends StatefulWidget {
   const Targeting1Screen({super.key});
@@ -15,6 +16,15 @@ class _Targeting1ScreenState extends State<Targeting1Screen> {
   final TextEditingController _descriptionController = TextEditingController();
   final List<String> _selectedGenders = [];
   String? _selectedAge;
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = CampaignDraft.current;
+    _descriptionController.text = draft.description;
+    _selectedGenders.addAll(draft.genders);
+    _selectedAge = draft.age.isEmpty ? null : draft.age;
+  }
 
   @override
   void dispose() {
@@ -214,6 +224,11 @@ class _Targeting1ScreenState extends State<Targeting1Screen> {
                         width: double.infinity,
                         onTap: () {
                           FocusScope.of(context).unfocus();
+                          final draft = CampaignDraft.current;
+                          draft.description = _descriptionController.text
+                              .trim();
+                          draft.genders = List<String>.from(_selectedGenders);
+                          draft.age = _selectedAge ?? '';
                           Get.to(() => const Targeting2Screen());
                         },
                       ),

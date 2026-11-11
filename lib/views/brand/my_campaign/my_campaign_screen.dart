@@ -3,12 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../shared/role_navigation.dart';
 import '../../../widgets/custom_button.dart';
-import '../../../services/instagram_access_gate.dart';
 import 'home_screen.dart';
 import 'basic_details_screen.dart';
 import '../ai/ai_screen.dart';
 import '../chat/chat_screen.dart';
 import '../../creator/explore_screen.dart';
+import 'my_campaign_2_screen.dart';
 
 class MyCampaignScreen extends StatefulWidget {
   const MyCampaignScreen({super.key});
@@ -22,7 +22,9 @@ class _MyCampaignScreenState extends State<MyCampaignScreen> {
   String _activeCampaignTab = 'Active';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => const MyCampaign2Screen();
+
+  Widget _legacyBuild(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -121,13 +123,8 @@ class _MyCampaignScreenState extends State<MyCampaignScreen> {
                                   text: 'Create Campaign',
                                   width: 263.0,
                                   isGradient: true,
-                                  onTap: () async {
-                                    if (await InstagramAccessGate.requireConnection(
-                                      'Create Campaign',
-                                    )) {
-                                      Get.to(() => const BasicDetailsScreen());
-                                    }
-                                  },
+                                  onTap: () =>
+                                      Get.to(() => const BasicDetailsScreen()),
                                 ),
                               ),
                               const SizedBox(height: 50),

@@ -3,18 +3,20 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../shared/role_navigation.dart';
 import '../../../widgets/custom_button.dart';
-import '../../../services/instagram_access_gate.dart';
 import 'home_screen.dart';
 import 'basic_details_screen.dart';
 import '../ai/ai_screen.dart';
 import '../chat/chat_screen.dart';
 import 'campaign_details_screen.dart';
+import '../../../services/campaign_api.dart';
+import '../../../services/auth_api.dart';
+import '../../../services/home_api.dart';
 
 class MyCampaign2Screen extends StatefulWidget {
   final String initialTab;
   static bool isDraftSaved = false;
 
-  const MyCampaign2Screen({super.key, this.initialTab = 'Active'});
+  const MyCampaign2Screen({super.key, this.initialTab = 'Published'});
 
   @override
   State<MyCampaign2Screen> createState() => _MyCampaign2ScreenState();
@@ -23,11 +25,46 @@ class MyCampaign2Screen extends StatefulWidget {
 class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
   int _selectedTabIndex = 1;
   late String _activeCampaignTab;
+  List<Map<String, dynamic>> _campaigns = const [];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
     _activeCampaignTab = widget.initialTab;
+    _loadCampaigns();
+  }
+
+  Future<void> _loadCampaigns() async {
+    try {
+      final campaigns = await CampaignApi.mine();
+      if (mounted) {
+        setState(() => _campaigns = campaigns);
+      }
+    } on ApiException {
+      // Preserve an empty state when a deployed backend has no campaigns yet.
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> get _visibleCampaigns {
+    final status = _activeCampaignTab.toLowerCase();
+    return _campaigns.where((campaign) {
+      final value = campaign['status']?.toString().toLowerCase() ?? '';
+      if (status == 'published') {
+        return value == 'published' || value == 'approved' || value == 'active';
+      }
+      if (status == 'pending') {
+        return value == 'pending';
+      }
+      if (status == 'reject') {
+        return value == 'reject' || value == 'rejected';
+      }
+      return value == 'draft';
+    }).toList();
   }
 
   @override
@@ -103,23 +140,29 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      _buildSegmentTab('Active'),
-                                      _buildSegmentTab('Pending'),
-                                      _buildSegmentTab('Complete'),
                                       _buildSegmentTab('Draft'),
+                                      _buildSegmentTab('Pending'),
+                                      _buildSegmentTab('Published'),
+                                      _buildSegmentTab('Reject'),
                                     ],
                                   ),
                                 ),
                               ),
                               const SizedBox(height: 24),
-                              if (_activeCampaignTab == 'Pending' ||
-                                  (_activeCampaignTab == 'Draft' &&
-                                      MyCampaign2Screen.isDraftSaved))
+                              if (_isLoading)
+                                const Expanded(
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                )
+                              else if (_visibleCampaigns.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16.0,
                                   ),
-                                  child: _buildPendingCampaignCard(),
+                                  child: _buildPendingCampaignCard(
+                                    _visibleCampaigns.first,
+                                  ),
                                 )
                               else ...[
                                 const SizedBox(height: 176),
@@ -141,15 +184,9 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                                     text: 'Create Campaign',
                                     width: 263.0,
                                     isGradient: true,
-                                    onTap: () async {
-                                      if (await InstagramAccessGate.requireConnection(
-                                        'Create Campaign',
-                                      )) {
-                                        Get.to(
-                                          () => const BasicDetailsScreen(),
-                                        );
-                                      }
-                                    },
+                                    onTap: () => Get.to(
+                                      () => const BasicDetailsScreen(),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -320,7 +357,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
     );
   }
 
-  Widget _buildPendingCampaignCard() {
+  Widget _buildPendingCampaignCard(Map<String, dynamic> campaign) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFF9F8FF),
@@ -334,11 +371,18 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset(
-                'assets/images/banner_3.jpg',
-                height: 160,
-                fit: BoxFit.cover,
-              ),
+              child: HomeApi.mediaUrl(campaign['campaign_image']) == null
+                  ? Image.asset(
+                      'assets/images/banner_3.jpg',
+                      height: 160,
+                      fit: BoxFit.cover,
+                    )
+                  : Image.network(
+                      HomeApi.mediaUrl(campaign['campaign_image'])!,
+                      height: 160,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
             ),
           ),
           Padding(
@@ -349,8 +393,8 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Clothes Shop',
+                    Text(
+                      campaign['campaign_name']?.toString() ?? 'Campaign',
                       style: TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 16,
@@ -377,8 +421,8 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        const Text(
-                          '₹ 1000',
+                        Text(
+                          '₹ ${campaign['budget_per_influencer'] ?? 0}',
                           style: TextStyle(
                             fontFamily: 'Poppins',
                             fontSize: 16,
@@ -392,8 +436,8 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                 ),
                 const SizedBox(height: 12),
 
-                const Text(
-                  'Influencer Required :0/ 50',
+                Text(
+                  'Influencer Required: ${campaign['number_of_influencers'] ?? 0}',
                   style: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 15,
@@ -411,7 +455,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                   ),
                   child: FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: 0.4,
+                    widthFactor: 0,
                     child: Container(
                       decoration: BoxDecoration(
                         color: const Color(0xFF9E8EFE),
@@ -422,8 +466,8 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                 ),
                 const SizedBox(height: 8),
 
-                const Text(
-                  '20 of 50 influencers found',
+                Text(
+                  '0 of ${campaign['number_of_influencers'] ?? 0} influencers found',
                   style: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 12,
@@ -433,7 +477,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                 ),
                 const SizedBox(height: 16),
 
-                _buildCardPills(),
+                _buildCardPills(campaign),
 
                 const SizedBox(height: 16),
 
@@ -465,7 +509,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
     );
   }
 
-  Widget _buildCardPills() {
+  Widget _buildCardPills(Map<String, dynamic> campaign) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFEBE8FC),
@@ -476,13 +520,19 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _buildPillItem(Icons.smart_display_outlined, 'Reel 1'),
+            _buildPillItem(
+              Icons.smart_display_outlined,
+              'Reel ${campaign['reels'] ?? 0}',
+            ),
             const VerticalDivider(
               color: Color(0xFFB8A8FF),
               thickness: 1,
               width: 1,
             ),
-            _buildPillItem(Icons.play_circle_outline, 'Story 1'),
+            _buildPillItem(
+              Icons.play_circle_outline,
+              'Story ${campaign['stories'] ?? 0}',
+            ),
             const VerticalDivider(
               color: Color(0xFFB8A8FF),
               thickness: 1,
@@ -499,8 +549,8 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                     color: const Color(0xFF6B4EFF),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Post 1',
+                  Text(
+                    'Post ${campaign['posts'] ?? 0}',
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,

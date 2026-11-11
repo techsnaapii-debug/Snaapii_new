@@ -7,6 +7,7 @@ import '../../../widgets/custom_button.dart';
 import 'package:snaapii/widgets/dashed_border_painter.dart';
 import 'my_campaign_2_screen.dart';
 import 'preview_screen.dart';
+import '../../../models/campaign_draft.dart';
 
 class Targeting2Screen extends StatefulWidget {
   const Targeting2Screen({super.key});
@@ -16,8 +17,8 @@ class Targeting2Screen extends StatefulWidget {
 }
 
 class _Targeting2ScreenState extends State<Targeting2Screen> {
-  File? _selectedImage;
-  File? _selectedVideo;
+  File? _selectedImage = CampaignDraft.current.image;
+  File? _selectedVideo = CampaignDraft.current.video;
 
   final ImagePicker _picker = ImagePicker();
 
@@ -29,6 +30,7 @@ class _Targeting2ScreenState extends State<Targeting2Screen> {
     if (file != null) {
       setState(() {
         _selectedImage = File(file.path);
+        CampaignDraft.current.image = _selectedImage;
       });
     }
   }
@@ -38,6 +40,7 @@ class _Targeting2ScreenState extends State<Targeting2Screen> {
     if (file != null) {
       setState(() {
         _selectedVideo = File(file.path);
+        CampaignDraft.current.video = _selectedVideo;
       });
     }
   }
@@ -188,7 +191,9 @@ class _Targeting2ScreenState extends State<Targeting2Screen> {
                           isGradient: true,
                           width: double.infinity,
                           onTap: () {
-                            Get.to(() => const PreviewScreen());
+                            Get.to(
+                              () => PreviewScreen(imageFile: _selectedImage),
+                            );
                           },
                         ),
                       ],

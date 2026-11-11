@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -5,12 +6,16 @@ import '../../../widgets/custom_button.dart';
 import 'basic_details_screen.dart';
 import 'my_campaign_2_screen.dart';
 import 'publish_campaign_screen.dart';
+import '../../../models/campaign_draft.dart';
 
 class PreviewScreen extends StatelessWidget {
-  const PreviewScreen({super.key});
+  const PreviewScreen({super.key, this.imageFile});
+
+  final File? imageFile;
 
   @override
   Widget build(BuildContext context) {
+    final draft = CampaignDraft.current;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -84,12 +89,19 @@ class PreviewScreen extends StatelessWidget {
                                   ),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(14),
-                                    child: Image.asset(
-                                      'assets/images/banner_2.jpg',
-                                      height: 140,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                    ),
+                                    child: imageFile != null
+                                        ? Image.file(
+                                            imageFile!,
+                                            height: 140,
+                                            width: double.infinity,
+                                            fit: BoxFit.cover,
+                                          )
+                                        : Image.asset(
+                                            'assets/images/banner_2.jpg',
+                                            height: 140,
+                                            width: double.infinity,
+                                            fit: BoxFit.cover,
+                                          ),
                                   ),
                                 ),
 
@@ -110,8 +122,10 @@ class PreviewScreen extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 15),
 
-                                      const Text(
-                                        'Clothes Shop',
+                                      Text(
+                                        draft.name.isEmpty
+                                            ? 'Campaign'
+                                            : draft.name,
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
                                           fontSize: 15,
@@ -128,13 +142,16 @@ class PreviewScreen extends StatelessWidget {
                                               "assets/images/money_icon.png",
                                               color: const Color(0xFF9E8EFE),
                                             ),
-                                            label: '₹1000',
+                                            label:
+                                                '₹${draft.budgetPerInfluencer}',
                                             fontWeight: FontWeight.w700,
                                           ),
                                           const Spacer(),
                                           _buildInfoChip(
                                             icon: Icons.calendar_month_outlined,
-                                            label: '5 days',
+                                            label: draft.deadline.isEmpty
+                                                ? '—'
+                                                : draft.deadline,
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ],
@@ -142,8 +159,8 @@ class PreviewScreen extends StatelessWidget {
                                       const SizedBox(height: 12),
 
                                       Row(
-                                        children: const [
-                                          Text(
+                                        children: [
+                                          const Text(
                                             'Category : ',
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -153,7 +170,9 @@ class PreviewScreen extends StatelessWidget {
                                             ),
                                           ),
                                           Text(
-                                            'Lifestyle',
+                                            draft.category.isEmpty
+                                                ? '—'
+                                                : draft.category,
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
                                               fontSize: 15,
@@ -169,18 +188,18 @@ class PreviewScreen extends StatelessWidget {
                                         items: [
                                           _PillItem(
                                             icon: Icons.smart_display_outlined,
-                                            label: 'Reel 1',
+                                            label: 'Reel ${draft.reels}',
                                           ),
                                           _PillItem(
                                             icon: Icons.play_circle_outline,
-                                            label: 'Story 1',
+                                            label: 'Story ${draft.stories}',
                                           ),
                                           _PillItem(
                                             image: Image.asset(
                                               'assets/images/instagram_icon.png',
                                               color: const Color(0xFF6B4EFF),
                                             ),
-                                            label: 'Post 1',
+                                            label: 'Post ${draft.posts}',
                                           ),
                                         ],
                                       ),
@@ -201,28 +220,34 @@ class PreviewScreen extends StatelessWidget {
                                         items: [
                                           _PillItem(
                                             icon: Icons.person,
-                                            label: '10K',
+                                            label: draft.minimumFollowers == 0
+                                                ? '—'
+                                                : '${draft.minimumFollowers}',
                                           ),
                                           _PillItem(
                                             image: Image.asset(
                                               'assets/images/age_icon.png',
                                               color: const Color(0xFF6B4EFF),
                                             ),
-                                            label: 'Age 18-25',
+                                            label: draft.age.isEmpty
+                                                ? 'Age —'
+                                                : 'Age ${draft.age}',
                                           ),
                                           _PillItem(
                                             image: Image.asset(
                                               'assets/images/male_icon.png',
                                               color: const Color(0xFF6B4EFF),
                                             ),
-                                            label: 'male',
+                                            label: draft.genders.isEmpty
+                                                ? '—'
+                                                : draft.genders.join(', '),
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: 16),
 
-                                      const Text(
-                                        'Influencer Required : 0/ 50',
+                                      Text(
+                                        'Influencer Required : 0/ ${draft.creatorCount}',
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
                                           fontSize: 16,
@@ -248,8 +273,8 @@ class PreviewScreen extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 6),
 
-                                      const Text(
-                                        '0 of 50 influencers found',
+                                      Text(
+                                        '0 of ${draft.creatorCount} influencers found',
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
                                           fontSize: 11,
