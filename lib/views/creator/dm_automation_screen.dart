@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dm_preview_screen.dart';
 import 'package:snaapii/widgets/dashed_border_painter.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class DmAutomationScreen extends StatefulWidget {
   const DmAutomationScreen({super.key});
@@ -345,11 +346,7 @@ class _DmAutomationScreenState extends State<DmAutomationScreen> {
                             GestureDetector(
                               onTap: () => Get.back(),
                               behavior: HitTestBehavior.opaque,
-                              child: const Icon(
-                                Icons.arrow_back_ios_new,
-                                color: Color(0xFF6B4EFF),
-                                size: 20,
-                              ),
+                              child: const AppBackIcon(),
                             ),
                             const SizedBox(width: 10),
                             const Text(

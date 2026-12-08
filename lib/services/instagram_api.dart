@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:url_launcher/url_launcher.dart';
 
 import 'auth_api.dart';
@@ -6,10 +8,12 @@ class InstagramConnectionStatus {
   const InstagramConnectionStatus({
     required this.connected,
     required this.reconnectRequired,
+    this.username,
   });
 
   final bool connected;
   final bool reconnectRequired;
+  final String? username;
 }
 
 class InstagramAnalytics {
@@ -20,6 +24,22 @@ class InstagramAnalytics {
 }
 
 class InstagramApi {
+  static final _changes = StreamController<void>.broadcast();
+  static Stream<void> get connectionChanges => _changes.stream;
+
+  static Future<InstagramConnectionStatus> refreshConnection() async {
+    try {
+      return await connectionStatus();
+    } finally {
+      _changes.add(null);
+    }
+  }
+
+  static Future<void> disconnect() async {
+    await AuthApi.request('POST', '/api/instagram/disconnect');
+    _changes.add(null);
+  }
+
   /// Reads the server-side connection state for the logged-in user. The user
   /// identity comes from the Snaapii JWT; Flutter does not send a user ID.
   static Future<InstagramConnectionStatus> connectionStatus() async {
@@ -28,14 +48,20 @@ class InstagramApi {
       '/api/instagram/connection-status',
     );
     final data = result['data'];
-    if (data is! Map) {
+    if (data is! Map || data['connected'] is! bool) {
       throw const ApiException(
         'The server returned an invalid connection status.',
       );
     }
+    final expires = DateTime.tryParse('${data['token_expires_at']}');
+    final linked = data['connected'] == true;
+    final reconnect =
+        data['reconnect_required'] == true ||
+        (linked && expires != null && !expires.isAfter(DateTime.now()));
     return InstagramConnectionStatus(
-      connected: data['connected'] == true,
-      reconnectRequired: data['reconnect_required'] == true,
+      connected: linked && !reconnect,
+      reconnectRequired: reconnect,
+      username: data['username']?.toString(),
     );
   }
 

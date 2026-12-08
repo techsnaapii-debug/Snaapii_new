@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cferrorresponse/cferrorresponse.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfpayment/cfwebcheckoutpayment.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfpaymentgateway/cfpaymentgatewayservice.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfsession/cfsession.dart';
+import 'package:flutter_cashfree_pg_sdk/utils/cfenums.dart';
+import 'package:flutter_cashfree_pg_sdk/utils/cfexceptions.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../services/auth_api.dart';
 import '../../../services/wallet_api.dart';
 import '../../../widgets/custom_button.dart';
@@ -68,11 +75,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       children: [
                         GestureDetector(
                           onTap: () => Get.back(),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -199,14 +202,16 @@ class _WalletScreenState extends State<WalletScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (BuildContext bottomSheetContext) {
-        return const _AddMoneyBottomSheetContent();
+        return _AddMoneyBottomSheetContent(onWalletUpdated: _loadWallet);
       },
     );
   }
 }
 
 class _AddMoneyBottomSheetContent extends StatefulWidget {
-  const _AddMoneyBottomSheetContent();
+  const _AddMoneyBottomSheetContent({required this.onWalletUpdated});
+
+  final Future<void> Function() onWalletUpdated;
 
   @override
   State<_AddMoneyBottomSheetContent> createState() =>
@@ -219,11 +224,100 @@ class __AddMoneyBottomSheetContentState
     text: '5000',
   );
   final List<String> _presetAmounts = ['5000', '1000', '10000', '15000'];
+  final CFPaymentGatewayService _cashfree = CFPaymentGatewayService();
+  bool _isProcessing = false;
+  bool _isVerifying = false;
+  String? _paymentOrderId;
 
   @override
   void dispose() {
     _amountController.dispose();
     super.dispose();
+  }
+
+  Future<void> _proceedToPay() async {
+    if (_isProcessing) return;
+    if (_paymentOrderId != null) {
+      await _verifyPayment();
+      return;
+    }
+    final amount = num.tryParse(_amountController.text.trim());
+    if (amount == null || amount <= 0 || amount > 2000000) {
+      return;
+    }
+
+    setState(() => _isProcessing = true);
+    var checkoutOpened = false;
+    try {
+      final result = await WalletApi.createBrandTopUp(amount);
+      final cashfree = result['cashfree'] is Map
+          ? Map<String, dynamic>.from(result['cashfree'] as Map)
+          : result;
+      final paymentOrderId = result['payment_order_id']?.toString();
+      final orderId = (cashfree['order_id'] ?? paymentOrderId)?.toString();
+      final paymentSessionId = cashfree['payment_session_id']?.toString();
+      if (paymentOrderId == null ||
+          paymentOrderId.isEmpty ||
+          orderId == null ||
+          orderId.isEmpty ||
+          paymentSessionId == null ||
+          paymentSessionId.isEmpty) {
+        throw const ApiException(
+          'The backend did not return the Cashfree order and payment session.',
+        );
+      }
+      _paymentOrderId = paymentOrderId;
+      final session = CFSessionBuilder()
+          .setEnvironment(CFEnvironment.SANDBOX)
+          .setOrderId(orderId)
+          .setPaymentSessionId(paymentSessionId)
+          .build();
+      final checkout = CFWebCheckoutPaymentBuilder()
+          .setSession(session)
+          .build();
+      _cashfree.setCallback(_onCashfreeSuccess, _onCashfreeError);
+      _cashfree.doPayment(checkout);
+      checkoutOpened = true;
+    } on ApiException catch (_) {
+      // Leave the existing wallet UI unchanged if the order request fails.
+    } on CFException catch (_) {
+      // Leave the existing wallet UI unchanged if checkout cannot open.
+    } catch (_) {
+      // Leave the existing wallet UI unchanged on unexpected errors.
+    } finally {
+      if (mounted && !checkoutOpened) setState(() => _isProcessing = false);
+    }
+  }
+
+  void _onCashfreeSuccess(String orderId) {
+    _verifyPayment(fromCheckout: true);
+  }
+
+  void _onCashfreeError(CFErrorResponse error, String orderId) {
+    _verifyPayment(fromCheckout: true);
+  }
+
+  Future<void> _verifyPayment({bool fromCheckout = false}) async {
+    if (!mounted) return;
+    final paymentOrderId = _paymentOrderId;
+    if (paymentOrderId == null ||
+        _isVerifying ||
+        (_isProcessing && !fromCheckout)) {
+      return;
+    }
+    _isVerifying = true;
+    setState(() => _isProcessing = true);
+    try {
+      await WalletApi.verifyBrandTopUp(paymentOrderId);
+      await widget.onWalletUpdated();
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } on ApiException catch (_) {
+      // Keep the same payment order available for another verification attempt.
+    } finally {
+      _isVerifying = false;
+      if (mounted) setState(() => _isProcessing = false);
+    }
   }
 
   @override
@@ -278,7 +372,10 @@ class __AddMoneyBottomSheetContentState
             const SizedBox(height: 6),
             TextField(
               controller: _amountController,
-              keyboardType: TextInputType.number,
+              enabled: _paymentOrderId == null && !_isProcessing,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               style: const TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: 16,
@@ -354,6 +451,7 @@ class __AddMoneyBottomSheetContentState
                 final amount = _presetAmounts[index];
                 return InkWell(
                   onTap: () {
+                    if (_paymentOrderId != null || _isProcessing) return;
                     setState(() {
                       _amountController.text = amount;
                     });
@@ -429,9 +527,7 @@ class __AddMoneyBottomSheetContentState
               text: 'Proceed to Pay',
               isGradient: true,
               width: double.infinity,
-              onTap: () {
-                Get.back();
-              },
+              onTap: _proceedToPay,
             ),
           ],
         ),

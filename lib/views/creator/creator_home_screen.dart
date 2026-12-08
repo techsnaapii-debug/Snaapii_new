@@ -1,25 +1,25 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../services/home_api.dart';
-import '../../services/auth_api.dart';
 import '../../services/instagram_access_gate.dart';
 import '../../services/notification_api.dart';
-import '../../services/search_api.dart';
 import '../shared/home_media.dart';
 import '../brand/ai/ai_screen.dart';
-import '../brand/my_campaign/video_player_screen.dart';
+import '../brand/account_recovery/account_recovery_screen.dart';
 import 'creator_chat_screen.dart';
+import 'collab_charges_screen.dart';
+import 'media_kit_screen.dart';
 import 'creator_profile_screen.dart';
 import 'explore_screen.dart';
-import 'campaign_details_screen.dart';
+import 'creator_search_screen.dart';
 import 'audio_screen.dart';
+import 'growth_tips_reel_screen.dart';
 import 'smart_auto_dm_screen.dart';
 import 'refer_earn_screen.dart';
 import 'wallet_screen.dart';
 import '../shared/notifications_screen.dart';
+import '../shared/articles_screen.dart';
 
 class CreatorHomeScreen extends StatefulWidget {
   const CreatorHomeScreen({super.key});
@@ -29,15 +29,16 @@ class CreatorHomeScreen extends StatefulWidget {
 }
 
 class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
+  final _growthTipsKey = GlobalKey();
   int _selectedTabIndex = 0;
   List<Map<String, dynamic>> _banners = [];
+  bool _bannersLoading = false;
+  String? _bannersError;
   List<Map<String, dynamic>> _videos = [];
-  List<Map<String, dynamic>> _campaigns = [];
+  bool _videosLoading = true;
+  String? _videosError;
   List<Map<String, dynamic>> _trendingAudios = [];
-  String? _homeError;
-  String _search = '';
   int _unreadNotifications = 0;
-  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -46,22 +47,32 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
   }
 
   Future<void> _loadHome() async {
-    final results = await Future.wait<Object>([
-      _loadListSafely(HomeApi.banners),
-      _loadListSafely(() => HomeApi.videos('creator')),
-      _loadListSafely(HomeApi.creatorCampaigns),
+    if (mounted) {
+      setState(() {
+        _videosLoading = true;
+        _videosError = null;
+      });
+    }
+    String? videosError;
+    final videosRequest = HomeApi.videos('creator').catchError((Object error) {
+      videosError =
+          'Growth Tips are temporarily unavailable. Tap retry to try again.';
+      return <Map<String, dynamic>>[];
+    });
+    final bannerRequest = _loadBanners();
+    final unreadRequest = _refreshUnreadCount();
+    final results = await Future.wait([
+      videosRequest,
       _loadListSafely(HomeApi.trendingAudios),
-      _loadUnreadCountSafely(),
     ]);
     if (!mounted) return;
     setState(() {
-      _banners = results[0] as List<Map<String, dynamic>>;
-      _videos = results[1] as List<Map<String, dynamic>>;
-      _campaigns = results[2] as List<Map<String, dynamic>>;
-      _trendingAudios = results[3] as List<Map<String, dynamic>>;
-      _unreadNotifications = results[4] as int;
-      _homeError = null;
+      _videos = results[0];
+      _videosError = videosError;
+      _videosLoading = false;
+      _trendingAudios = results[1];
     });
+    await Future.wait([bannerRequest, unreadRequest]);
   }
 
   Future<List<Map<String, dynamic>>> _loadListSafely(
@@ -74,38 +85,29 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
     }
   }
 
-  Future<int> _loadUnreadCountSafely() async {
-    try {
-      return await NotificationApi.unreadCount();
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  void _searchCampaigns(String value) {
-    final query = value.trim();
-    setState(() => _search = query.toLowerCase());
-    _searchDebounce?.cancel();
-    if (query.isEmpty) {
-      _loadHome();
-      return;
-    }
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () async {
-      try {
-        final campaigns = await SearchApi.campaigns(query);
-        if (mounted && _search == query.toLowerCase()) {
-          setState(() => _campaigns = campaigns);
-        }
-      } on ApiException catch (error) {
-        if (mounted) setState(() => _homeError = error.message);
-      }
+  Future<void> _loadBanners() async {
+    if (_bannersLoading) return;
+    setState(() {
+      _bannersLoading = true;
+      _bannersError = null;
     });
+    try {
+      final banners = await HomeApi.banners();
+      if (mounted) setState(() => _banners = banners);
+    } catch (_) {
+      if (mounted) setState(() => _bannersError = 'Could not load banners.');
+    } finally {
+      if (mounted) setState(() => _bannersLoading = false);
+    }
   }
 
-  @override
-  void dispose() {
-    _searchDebounce?.cancel();
-    super.dispose();
+  Future<void> _refreshUnreadCount() async {
+    try {
+      final count = await NotificationApi.unreadCount();
+      if (mounted) setState(() => _unreadNotifications = count);
+    } catch (_) {
+      // Keep the last unread count when the request fails.
+    }
   }
 
   @override
@@ -142,22 +144,9 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
 
                             _buildSearchBar(),
 
-                            if (_homeError != null)
-                              Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text(
-                                  _homeError!,
-                                  style: const TextStyle(color: Colors.red),
-                                ),
-                              ),
-
                             const SizedBox(height: 16),
 
                             _buildBannerSlider(),
-
-                            const SizedBox(height: 6),
-
-                            _buildDotIndicators(),
 
                             const SizedBox(height: 16),
 
@@ -165,15 +154,11 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
 
                             const SizedBox(height: 24),
 
-                            _buildSuggestCampaignSection(),
-
-                            const SizedBox(height: 24),
-
                             _buildTrendingAudioSection(),
 
                             const SizedBox(height: 24),
 
-                            _buildBrandInsights(),
+                            _buildGrowthTips(),
 
                             const SizedBox(height: 36),
 
@@ -229,20 +214,11 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
             children: [
               _buildTopIconCircle(
                 Icons.play_circle_outline,
-                onTap: () {
-                  if (_videos.isEmpty) return;
-                  final video = _videos.first;
-                  final url = HomeApi.mediaUrl(video['video_url']);
-                  if (url == null) return;
-                  Get.to(
-                    () => VideoPlayerScreen(
-                      title: video['title']?.toString() ?? 'Video',
-                      duration: '0:00',
-                      previewWidget: const SizedBox(),
-                      videoUrl: url,
-                    ),
-                  );
-                },
+                onTap: _openGrowthTip(
+                  _videos.indexWhere(
+                    (video) => HomeApi.mediaUrl(video['video_url']) != null,
+                  ),
+                ),
               ),
               const SizedBox(width: 8),
               _notificationButton(),
@@ -260,7 +236,7 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
     );
   }
 
-  Widget _buildTopIconCircle(IconData icon, {required VoidCallback onTap}) {
+  Widget _buildTopIconCircle(IconData icon, {required VoidCallback? onTap}) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -283,7 +259,7 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
         Icons.notifications_none_outlined,
         onTap: () async {
           await Get.to(() => const NotificationsScreen());
-          if (mounted) _loadHome();
+          if (mounted) await _refreshUnreadCount();
         },
       ),
       if (_unreadNotifications > 0)
@@ -307,304 +283,136 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
     ],
   );
 
-  Widget _buildSearchBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Container(
-        height: 48,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFD6C8FF), width: 1.5),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            const Icon(Icons.search, color: Color(0xFFCCCCCC), size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                onChanged: _searchCampaigns,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 15,
-                  color: Colors.black,
-                ),
-                decoration: InputDecoration(
-                  hintText: 'Search',
-                  hintStyle: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 15,
-                    color: Color(0xFFCCCCCC),
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  isDense: true,
-                ),
-              ),
-            ),
-          ],
-        ),
+  Widget _buildSearchBar() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: CreatorSearchBar(
+      onTap: () => Get.to(() => const CreatorSearchScreen()),
+    ),
+  );
+
+  Widget _buildBannerSlider() => HomeBanners(
+    banners: _banners,
+    isLoading: _bannersLoading,
+    errorMessage: _bannersError,
+    onRetry: _loadBanners,
+  );
+
+  Widget _buildActionCategories() => HomeShortcuts(
+    children: [
+      HomeShortcut(
+        'ai_icon.png',
+        'AI',
+        onTap: () => Get.to(() => const AiScreen(isCreator: true)),
       ),
-    );
-  }
-
-  Widget _buildBannerSlider() => HomeBanners(banners: _banners);
-
-  Widget _buildDotIndicators() => const SizedBox.shrink();
-
-  Widget _buildActionCategories() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildActionItem(
-            'assets/images/ai_icon.png',
-            'AI',
-            onTap: () {
-              Get.to(() => const AiScreen());
-            },
-          ),
-          _buildActionItem(
-            'assets/images/smart_dm_icon.png',
-            'Smart Auto DM',
-            onTap: () async {
-              if (await InstagramAccessGate.requireConnection(
-                'Smart Auto DM',
-              )) {
-                Get.to(() => const SmartAutoDmScreen());
-              }
-            },
-          ),
-          _buildActionItem(
-            'assets/images/invite_earn_icon.png',
-            'Invite & Earn',
-            customPadding: const EdgeInsets.all(32),
-            onTap: () => Get.to(() => const ReferEarnScreen()),
-          ),
-        ],
+      HomeShortcut(
+        'smart_dm_icon.png',
+        'Smart Auto DM',
+        onTap: () async {
+          if (await InstagramAccessGate.requireConnection('Smart Auto DM') &&
+              mounted) {
+            Get.to(() => const SmartAutoDmScreen());
+          }
+        },
       ),
-    );
-  }
-
-  Widget _buildActionItem(
-    String iconPath,
-    String label, {
-    VoidCallback? onTap,
-    EdgeInsetsGeometry? customPadding,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        children: [
-          Container(
-            width: 95,
-            height: 95,
-            padding: customPadding ?? const EdgeInsets.all(36),
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              image: DecorationImage(
-                image: AssetImage('assets/images/ai_bg.png'),
-                fit: BoxFit.cover,
-              ),
-            ),
-            child: Center(
-              child: Transform.translate(
-                offset: const Offset(0, -5),
-                child: Image.asset(iconPath, fit: BoxFit.contain),
-              ),
-            ),
-          ),
-          Transform.translate(
-            offset: const Offset(0, -16),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.black,
-                height: 1.0,
-              ),
-            ),
-          ),
-        ],
+      HomeShortcut(
+        'invite_earn_icon.png',
+        'Invite & Earn',
+        onTap: () => Get.to(() => const ReferEarnScreen()),
       ),
-    );
-  }
+      HomeShortcut(
+        'article_icon.png',
+        'Articles',
+        onTap: () => Get.to(() => const ArticlesScreen(audience: 'creator')),
+      ),
+      HomeShortcut(
+        'collab_charges_icon.png',
+        'Collab Charges',
+        onTap: () => Get.to(() => const CollabChargesScreen()),
+      ),
+      HomeShortcut(
+        'account_recovery_icon.png',
+        'Account Recovery',
+        onTap: () => Get.to(() => const AccountRecoveryScreen()),
+      ),
+      const HomeShortcut('invoice_generate_icon.png', 'Invoice Generator'),
+      const HomeShortcut('creator_cam_icon.png', 'Creator Cam'),
+      const HomeShortcut('instagram_health_icon.png', 'Instagram Health'),
+      HomeShortcut(
+        'brand_insight_icon.png',
+        'Growth Tips',
+        onTap: () {
+          final section = _growthTipsKey.currentContext;
+          if (section != null) {
+            Scrollable.ensureVisible(
+              section,
+              duration: const Duration(milliseconds: 280),
+            );
+          }
+        },
+      ),
+      HomeShortcut(
+        'brand_insight_icon.png',
+        'IG Trending Audio',
+        onTap: () => Get.to(() => const AudioScreen()),
+      ),
+      HomeShortcut(
+        'create_compaign_icon.png',
+        'Explore Campaigns',
+        onTap: () => Get.to(() => const ExploreScreen()),
+      ),
+      HomeShortcut(
+        'media_kit_icon.png',
+        'Media Kit',
+        onTap: () => Get.to(() => const MediaKitScreen()),
+      ),
+    ],
+  );
 
-  Widget _buildSuggestCampaignSection() {
-    final matchingCampaigns = _campaigns
-        .where(
-          (campaign) =>
-              campaign['campaign_name']?.toString().toLowerCase().contains(
-                    _search,
-                  ) ==
-                  true ||
-              campaign['brand_name']?.toString().toLowerCase().contains(
-                    _search,
-                  ) ==
-                  true,
-        )
-        .take(3);
+  Widget _buildTrendingAudioSection() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Suggested campaigns',
-            style: TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (matchingCampaigns.isEmpty)
-            Container(
-              height: 100,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF9F8FF),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                _search.isEmpty
-                    ? 'No approved campaigns available yet.'
-                    : 'No matching campaigns.',
-              ),
-            )
-          else
-            ...matchingCampaigns.map((campaign) {
-              final imageUrl = HomeApi.mediaUrl(campaign['campaign_image']);
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Instagram Trending Audio',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
                 ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => Get.to(
-                    () => CampaignDetailsScreen(
-                      brandName: campaign['brand_name']?.toString(),
-                      campaignId: int.tryParse(
-                        (campaign['campaign_id'] ?? campaign['id'] ?? '')
-                            .toString(),
-                      ),
-                      category: campaign['influencer_category']?.toString(),
-                      imagePath: imageUrl ?? '',
-                      followers: campaign['minimum_followers']?.toString(),
-                      reel: campaign['reels']?.toString(),
-                      story: campaign['stories']?.toString(),
-                      post: campaign['posts']?.toString(),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (imageUrl != null)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.network(
-                              imageUrl,
-                              height: 150,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  const SizedBox.shrink(),
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        Text(
-                          campaign['campaign_name']?.toString() ?? 'Campaign',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(campaign['brand_name']?.toString() ?? 'Brand'),
-                        Text(
-                          'Category: ${campaign['influencer_category'] ?? '—'}',
-                        ),
-                        Text(
-                          'Minimum followers: ${campaign['minimum_followers'] ?? '—'}',
-                        ),
-                        Text(
-                          'Budget per influencer: ₹${campaign['budget_per_influencer'] ?? '—'}',
-                        ),
-                        const Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            'View details',
-                            style: TextStyle(color: Color(0xFF7A58FF)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTrendingAudioSection() {
-    return Padding(
-      padding: const EdgeInsets.only(left: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Instagram Trending Audio',
+              ),
+              TextButton.icon(
+                onPressed: () => Get.to(() => const AudioScreen()),
+                icon: const Text(
+                  'View all',
                   style: TextStyle(
                     fontFamily: 'Poppins',
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => Get.to(() => const AudioScreen()),
-                  icon: const Text(
-                    'View all',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      color: Color(0xFF6B4EFF),
-                    ),
-                  ),
-                  label: const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 13,
+                    fontSize: 12,
                     color: Color(0xFF6B4EFF),
                   ),
-                  iconAlignment: IconAlignment.end,
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
                 ),
-              ],
-            ),
+                label: const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 13,
+                  color: Color(0xFF6B4EFF),
+                ),
+                iconAlignment: IconAlignment.end,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           if (_trendingAudios.isEmpty)
             Container(
               height: 100,
-              margin: const EdgeInsets.only(right: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: const Color(0xFFF8F6FF),
@@ -621,17 +429,24 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
               ),
             )
           else
-            SizedBox(
-              height: 164,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 16),
-                itemCount: _trendingAudios.length > 4
-                    ? 4
-                    : _trendingAudios.length,
-                separatorBuilder: (context, index) => const SizedBox(width: 12),
-                itemBuilder: (context, index) =>
-                    _buildTrendingAudioCard(_trendingAudios[index]),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8F6FF),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE6DFFF)),
+              ),
+              child: Column(
+                children: List.generate(
+                  _trendingAudios.length > 3 ? 3 : _trendingAudios.length,
+                  (index) => Column(
+                    children: [
+                      _buildTrendingAudioListItem(_trendingAudios[index]),
+                      if (index < _trendingAudios.length - 1 && index < 2)
+                        const Divider(height: 20, color: Color(0xFFE6DFFF)),
+                    ],
+                  ),
+                ),
               ),
             ),
         ],
@@ -639,101 +454,74 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
     );
   }
 
-  Widget _buildTrendingAudioCard(Map<String, dynamic> audio) {
-    final coverUrl = HomeApi.mediaUrl(audio['cover_image_url']);
+  Widget _buildTrendingAudioListItem(Map<String, dynamic> audio) {
     final song = audio['song_name']?.toString().trim();
     final singer = audio['singer_name']?.toString().trim();
     return GestureDetector(
       onTap: () => Get.to(() => const AudioScreen()),
-      child: Container(
-        width: 172,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8F6FF),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE6DFFF)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 56,
-                height: 56,
-                child: coverUrl == null
-                    ? const ColoredBox(
-                        color: Color(0xFFE9E3FF),
-                        child: Icon(
-                          Icons.music_note_rounded,
-                          color: Color(0xFF6B4EFF),
-                        ),
-                      )
-                    : Image.network(
-                        coverUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const ColoredBox(
-                              color: Color(0xFFE9E3FF),
-                              child: Icon(
-                                Icons.music_note_rounded,
-                                color: Color(0xFF6B4EFF),
-                              ),
-                            ),
-                      ),
-              ),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.music_note_rounded,
-                    size: 18,
+      child: Row(
+        children: [
+          TrendingAudioThumbnail(cover: audio['cover_image_url']),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  song == null || song.isEmpty ? 'Trending audio' : song,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                     color: Color(0xFF1E1A34),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    song == null || song.isEmpty ? 'Trending audio' : song,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF1E1A34),
-                    ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  singer == null || singer.isEmpty ? 'Instagram audio' : singer,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 11,
+                    color: Color(0xFF6B7280),
                   ),
-                  if (singer != null && singer.isNotEmpty)
-                    Text(
-                      singer,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 10,
-                        color: Color(0xFF6B7280),
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          const Icon(
+            Icons.arrow_forward_ios_rounded,
+            size: 15,
+            color: Color(0xFF6B4EFF),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildBrandInsights() => HomeVideos(
+  VoidCallback? _openGrowthTip(int index) {
+    if (index < 0 || HomeApi.mediaUrl(_videos[index]['video_url']) == null) {
+      return null;
+    }
+    return () => Get.to(
+      () => GrowthTipsReelScreen(videos: _videos, initialIndex: index),
+    );
+  }
+
+  Widget _buildGrowthTips() => HomeVideos(
+    key: _growthTipsKey,
     heading: 'Growth Tips',
-    videos: _videos
-        .where(
-          (video) =>
-              video['title']?.toString().toLowerCase().contains(_search) ??
-              false,
-        )
-        .toList(),
+    description: 'Simple creator marketing tips to boost reach and sales',
+    videos: _videos,
+    isLoading: _videosLoading,
+    errorMessage: _videosError,
+    emptyMessage: 'No Growth Tips videos available yet.',
+    onRetry: _loadHome,
+    onOpenVideo: _openGrowthTip,
   );
 
   Widget _buildFooterBlock() {
@@ -841,7 +629,7 @@ class _CreatorHomeScreenState extends State<CreatorHomeScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () => Get.to(() => const AiScreen()),
+              onTap: () => Get.to(() => const AiScreen(isCreator: true)),
               child: _buildNavIcon(
                 'assets/images/ai_icon.png',
                 isActive: _selectedTabIndex == 2,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class CreatorChatTopBar extends StatelessWidget {
   final String brandName;
@@ -32,11 +33,7 @@ class CreatorChatTopBar extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             child: const Padding(
               padding: EdgeInsets.all(4.0),
-              child: Icon(
-                Icons.arrow_back_ios_new,
-                color: Color(0xFF8655FE),
-                size: 20,
-              ),
+              child: AppBackIcon(),
             ),
           ),
           const SizedBox(width: 8),

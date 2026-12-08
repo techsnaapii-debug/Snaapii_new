@@ -38,13 +38,18 @@ dependencies:
   google_fonts: ^6.1.0
   flutter_svg: ^2.3.0
   video_player: ^2.13.0
+  http: ^1.6.0
+  http_parser: ^4.1.2
   image_picker: ^1.1.2
+  file_selector: ^1.1.0
   flutter_secure_storage: ^11.2.0
   firebase_core: ^4.3.0
   firebase_messaging: ^16.1.1
   flutter_local_notifications: ^19.5.0
   url_launcher: ^6.3.2
   app_links: ^6.4.1
+  uuid: ^4.5.1
+  flutter_cashfree_pg_sdk: ^2.7.0+55
 
 dependency_overrides:
   video_player_android: 2.12.0

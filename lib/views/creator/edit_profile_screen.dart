@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../services/auth_api.dart';
+import '../../services/home_api.dart';
 import '../../services/profile_api.dart';
 import '../../widgets/custom_button.dart';
 
@@ -60,6 +62,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _emailController.text = profile['email']?.toString() ?? '';
         _isLoading = false;
       });
+
+      // Render editable account data immediately; the optional Instagram
+      // portrait is fetched independently so it cannot delay the form.
+      try {
+        final instagramProfile = await HomeApi.creatorInstagramProfile();
+        final photoUrl =
+            (instagramProfile['profile'] as Map?)?['profile_picture_url'];
+        if (mounted) {
+          setState(
+            () => _original = {..._original, 'profile_picture_url': photoUrl},
+          );
+        }
+      } on ApiException {
+        // A connected Instagram account is optional for editing a profile.
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -118,6 +135,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  Future<void> _selectDateOfBirth() async {
+    final now = DateTime.now();
+    final selected = DateTime.tryParse(_dobController.text.trim());
+    final initialDate =
+        selected != null &&
+            !selected.isAfter(now) &&
+            !selected.isBefore(DateTime(1900))
+        ? selected
+        : DateTime(now.year - 18, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dobController.text =
+          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    });
+  }
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -160,11 +199,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -201,21 +236,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   width: 1.5,
                                 ),
                               ),
-                              child: ClipOval(
-                                child: Image.asset(
-                                  'assets/images/user_avatar.png',
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) =>
-                                      Container(
-                                        color: const Color(0xFF9E8EFE),
-                                        child: const Icon(
-                                          Icons.person,
-                                          size: 50,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                ),
-                              ),
+                              child: ClipOval(child: _profileAvatar()),
                             ),
                           ),
 
@@ -259,6 +280,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           _buildInputField(
                             'Date of Birth',
                             controller: _dobController,
+                            readOnly: true,
+                            onTap: _selectDateOfBirth,
+                            suffixIcon: const Icon(
+                              Icons.calendar_month_outlined,
+                              color: Color(0xFF6B4EFF),
+                            ),
                           ),
                           _buildInputField(
                             'Phone Number',
@@ -307,10 +334,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  Widget _profileAvatar() {
+    final imageUrl = HomeApi.mediaUrl(_original['profile_picture_url']);
+    if (imageUrl == null) return const SizedBox.expand();
+    return Image.network(
+      imageUrl,
+      fit: BoxFit.cover,
+      headers: HomeApi.instagramImageHeaders,
+      errorBuilder: (_, _, _) => const SizedBox.expand(),
+    );
+  }
+
   Widget _buildInputField(
     String label, {
     TextEditingController? controller,
     int maxLines = 1,
+    bool readOnly = false,
+    VoidCallback? onTap,
+    Widget? suffixIcon,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,6 +371,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         TextField(
           controller: controller,
           maxLines: maxLines,
+          readOnly: readOnly,
+          onTap: onTap,
           style: const TextStyle(
             fontFamily: 'Poppins',
             fontSize: 14,
@@ -343,6 +386,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
             filled: true,
             fillColor: Colors.white,
+            suffixIcon: suffixIcon,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(

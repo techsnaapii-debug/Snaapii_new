@@ -7,7 +7,6 @@ import 'home_screen.dart';
 import 'basic_details_screen.dart';
 import '../ai/ai_screen.dart';
 import '../chat/chat_screen.dart';
-import '../../creator/explore_screen.dart';
 import 'my_campaign_2_screen.dart';
 
 class MyCampaignScreen extends StatefulWidget {
@@ -206,19 +205,11 @@ class _MyCampaignScreenState extends State<MyCampaignScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () {
-                if (HomeScreen.isCreatorRole) {
-                  Get.to(() => const ExploreScreen());
-                } else {
-                  setState(() => _selectedTabIndex = 1);
-                }
-              },
+              onTap: () => setState(() => _selectedTabIndex = 1),
               child: _buildNavIcon(
-                HomeScreen.isCreatorRole
-                    ? 'assets/images/explore_icon.png'
-                    : 'assets/images/create_compaign_icon.png',
+                'assets/images/create_compaign_icon.png',
                 isActive: _selectedTabIndex == 1,
-                width: HomeScreen.isCreatorRole ? 22 : 26,
+                width: 26,
                 height: 20,
               ),
             ),

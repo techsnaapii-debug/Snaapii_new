@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 import '../../services/auth_api.dart';
 import '../../services/home_api.dart';
+import '../shared/home_media.dart';
 
 class AudioScreen extends StatefulWidget {
   const AudioScreen({super.key});
@@ -89,11 +91,7 @@ class _AudioScreenState extends State<AudioScreen> {
                       children: [
                         GestureDetector(
                           onTap: Get.back,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                       ],
                     ),
@@ -244,7 +242,6 @@ class _AudioScreenState extends State<AudioScreen> {
   }
 
   Widget _buildAudioCardItem(Map<String, dynamic> item) {
-    final imageUrl = HomeApi.mediaUrl(item['cover_image_url']);
     final audioUrl = Uri.tryParse(
       item['instagram_audio_url']?.toString() ?? '',
     );
@@ -265,19 +262,7 @@ class _AudioScreenState extends State<AudioScreen> {
 
     return Row(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: imageUrl == null
-              ? _audioPlaceholder()
-              : Image.network(
-                  imageUrl,
-                  width: 52,
-                  height: 52,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      _audioPlaceholder(),
-                ),
-        ),
+        TrendingAudioThumbnail(cover: item['cover_image_url']),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -372,11 +357,4 @@ class _AudioScreenState extends State<AudioScreen> {
       ],
     );
   }
-
-  Widget _audioPlaceholder() => Container(
-    width: 52,
-    height: 52,
-    color: const Color(0xFF9E8EFE),
-    child: const Icon(Icons.music_note, color: Colors.white, size: 22),
-  );
 }

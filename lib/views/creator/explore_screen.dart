@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get/get.dart';
 import 'package:snaapii/widgets/creator_widget/creator_bottom_nav_bar.dart';
 import 'package:snaapii/widgets/creator_widget/explore_action_pill.dart';
 import 'package:snaapii/widgets/creator_widget/explore_card_item.dart';
+
+import '../../services/auth_api.dart';
+import '../../services/home_api.dart';
+import '../../services/saved_campaigns.dart';
+import 'campaign_details_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
@@ -16,44 +22,84 @@ class _ExploreScreenState extends State<ExploreScreen> {
   int _activeActionButtonIndex = 1;
   bool _isLiked = false;
   bool _isBookmarked = false;
+  bool _isLoading = true;
+  bool _savingBookmark = false;
+  String? _error;
+  List<Map<String, dynamic>> _campaigns = const [];
   final PageController _cardPageController = PageController(
     viewportFraction: 0.85,
     initialPage: 0,
   );
 
-  final List<Map<String, String>> _exploreCards = [
-    {
-      'brand': 'Gucci',
-      'category': 'Lifestyle',
-      'followers': '10K',
-      'reel': 'Reel 2',
-      'story': 'Story 1',
-      'post': 'Post 1',
-      'image': 'assets/images/bancy.png',
-    },
-    {
-      'brand': 'Prada',
-      'category': 'Fashion',
-      'followers': '25K',
-      'reel': 'Reel 3',
-      'story': 'Story 2',
-      'post': 'Post 2',
-      'image': 'assets/images/banner_2.jpg',
-    },
-    {
-      'brand': 'Chanel',
-      'category': 'Beauty',
-      'followers': '50K',
-      'reel': 'Reel 1',
-      'story': 'Story 3',
-      'post': 'Post 1',
-      'image': 'assets/images/banner_3.jpg',
-    },
-  ];
-
   @override
   void initState() {
     super.initState();
+    _loadCampaigns();
+  }
+
+  Future<void> _loadCampaigns() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final campaigns = await HomeApi.creatorCampaigns();
+      if (mounted) {
+        setState(() => _campaigns = campaigns);
+        await _refreshBookmark(_currentCardIndex);
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _refreshBookmark(int index) async {
+    if (index < 0 || index >= _campaigns.length) return;
+    final id = _campaignId(_campaigns[index]);
+    if (id == null) return;
+    try {
+      final saved = await SavedCampaigns.contains(id);
+      if (mounted && index == _currentCardIndex) {
+        setState(() => _isBookmarked = saved);
+      }
+    } on ApiException {
+      if (mounted) setState(() => _isBookmarked = false);
+    }
+  }
+
+  Object? _campaignId(Map<String, dynamic> campaign) =>
+      campaign['id'] ?? campaign['campaign_id'];
+
+  Future<void> _toggleBookmark() async {
+    if (_savingBookmark || _campaigns.isEmpty) return;
+    final id = _campaignId(_campaigns[_currentCardIndex]);
+    if (id == null) return;
+    setState(() => _savingBookmark = true);
+    try {
+      final saved = await SavedCampaigns.toggle(id);
+      if (mounted) {
+        setState(() {
+          _isBookmarked = saved;
+          _activeActionButtonIndex = 0;
+        });
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _savingBookmark = false);
+    }
+  }
+
+  Future<void> _openCampaign(Map<String, dynamic> campaign) async {
+    if (!await AuthApi.validateStoredSession() || !mounted) return;
+    await Get.to(() => CampaignDetailsScreen(campaign: campaign));
+    await _refreshBookmark(_currentCardIndex);
   }
 
   @override
@@ -127,7 +173,46 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  _buildCardDeck(),
+                                  _isLoading
+                                      ? const SizedBox(
+                                          height: 390,
+                                          child: Center(
+                                            child: CircularProgressIndicator(),
+                                          ),
+                                        )
+                                      : _error != null
+                                      ? SizedBox(
+                                          height: 390,
+                                          child: Center(
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(24),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    _error!,
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  OutlinedButton(
+                                                    onPressed: _loadCampaigns,
+                                                    child: const Text('Retry'),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : _campaigns.isEmpty
+                                      ? const SizedBox(
+                                          height: 390,
+                                          child: Center(
+                                            child: Text(
+                                              'No published campaigns available yet.',
+                                            ),
+                                          ),
+                                        )
+                                      : _buildCardDeck(),
 
                                   const SizedBox(height: 24),
 
@@ -135,12 +220,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                     activeIndex: _activeActionButtonIndex,
                                     isBookmarked: _isBookmarked,
                                     isLiked: _isLiked,
-                                    onBookmarkTap: () {
-                                      setState(() {
-                                        _activeActionButtonIndex = 0;
-                                        _isBookmarked = !_isBookmarked;
-                                      });
-                                    },
+                                    onBookmarkTap: _toggleBookmark,
                                     onLikeTap: () {
                                       setState(() {
                                         _activeActionButtonIndex = 1;
@@ -179,15 +259,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
       height: 390,
       child: PageView.builder(
         controller: _cardPageController,
-        itemCount: _exploreCards.length,
+        itemCount: _campaigns.length,
         physics: const BouncingScrollPhysics(),
         onPageChanged: (index) {
           setState(() {
             _currentCardIndex = index;
           });
+          _refreshBookmark(index);
         },
         itemBuilder: (context, index) {
-          final cardData = _exploreCards[index];
+          final cardData = _campaigns[index];
           return AnimatedBuilder(
             animation: _cardPageController,
             builder: (context, child) {
@@ -202,14 +283,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 child: SizedBox(height: value * 380, width: 325, child: child),
               );
             },
-            child: ExploreCardItem(cardData: cardData),
+            child: ExploreCardItem(
+              cardData: cardData,
+              onTap: () => _openCampaign(cardData),
+            ),
           );
         },
       ),
     );
   }
-
-
 }
-
-

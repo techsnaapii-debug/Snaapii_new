@@ -8,6 +8,7 @@ import 'package:snaapii/widgets/creator_widget/automation_active_card.dart';
 import 'package:snaapii/widgets/creator_widget/automation_confirmation_dialog.dart';
 import 'package:snaapii/widgets/creator_widget/performance_metric_card.dart';
 import 'package:snaapii/widgets/creator_widget/story_details_card.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class StoryShoeCollectionScreen extends StatefulWidget {
   final String? automationName;
@@ -56,11 +57,7 @@ class _StoryShoeCollectionScreenState extends State<StoryShoeCollectionScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         Text(

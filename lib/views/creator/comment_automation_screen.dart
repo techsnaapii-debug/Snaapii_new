@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/home_api.dart';
+import '../../services/automation_api.dart';
 import 'go_live_screen.dart';
 
 class CreateAutomationScreen extends StatefulWidget {
@@ -29,35 +30,63 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
   final TextEditingController _keywordsController = TextEditingController();
   final FocusNode _keywordsFocusNode = FocusNode();
   final List<String> _autoReplies = [
-    'Thanks! Just sent it to your DM 🚀',
-    'Check your inbox ✨',
-    'Done ✅ Sent you the details in DM',
-    'Your message is waiting in DM 👀',
-    'Just shared everything with you 😊',
+    'Thanks! I just sent you a DM.',
+    'Please check your inbox for the details.',
+    'Done! I sent the details in a DM.',
+    'I sent you a message with the details.',
+    'The details are waiting in your inbox.',
   ];
 
   File? _selectedStep3Image;
   final ImagePicker _imagePicker = ImagePicker();
   bool _openingMessage = false;
   bool _askToFollowBeforeDm = false;
-  String _openingButtonText = 'Sent me the link';
+  String _openingButtonText = 'Send me the link';
   String _visitProfileText = 'Visit Profile';
-  String _followingText = "I'm Following ✅";
+  String _followingText = "I'm following";
+  String _openingMessageText =
+      "Hi! Thanks for reaching out. Tap the button below and I'll send you the details.";
+  String _dmLinkTitle = '';
+  String _dmLink = '';
   final TextEditingController _step3MessageController = TextEditingController();
   final TextEditingController _followPrompt1Controller = TextEditingController(
     text:
-        "Before I send the details 🙃\nPlease follow the profile first, then tap\n“I’m Following” below to continue ✨",
+        'Please follow my Instagram account, then tap "I\'m following" below to continue.',
   );
   final TextEditingController _followPrompt2Controller = TextEditingController(
     text:
-        "It looks like the profile hasn't been followed yet 🙃\nFollow the account first to unlock your access 🚀",
+        'Please follow my Instagram account, then tap "I\'m following" below to continue.',
   );
 
   @override
   void initState() {
     super.initState();
+    _followPrompt1Controller.addListener(_syncFollowPrompt1To2);
+    _followPrompt2Controller.addListener(_syncFollowPrompt2To1);
     _loadInstagramMedia();
     _loadInstagramProfile();
+  }
+
+  bool _syncingFollowPrompts = false;
+
+  void _syncFollowPrompt1To2() {
+    if (_syncingFollowPrompts ||
+        _followPrompt2Controller.text == _followPrompt1Controller.text) {
+      return;
+    }
+    _syncingFollowPrompts = true;
+    _followPrompt2Controller.value = _followPrompt1Controller.value;
+    _syncingFollowPrompts = false;
+  }
+
+  void _syncFollowPrompt2To1() {
+    if (_syncingFollowPrompts ||
+        _followPrompt1Controller.text == _followPrompt2Controller.text) {
+      return;
+    }
+    _syncingFollowPrompts = true;
+    _followPrompt1Controller.value = _followPrompt2Controller.value;
+    _syncingFollowPrompts = false;
   }
 
   Future<void> _loadInstagramProfile() async {
@@ -837,9 +866,11 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Row(
-                                        children: const [
+                                        children: [
                                           Text(
-                                            'Riya',
+                                            _instagramProfile['username']
+                                                    ?.toString() ??
+                                                'Instagram account',
                                             style: TextStyle(
                                               fontSize: 8.5,
                                               fontWeight: FontWeight.w600,
@@ -856,8 +887,10 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                           ),
                                         ],
                                       ),
-                                      const Text(
-                                        'Link',
+                                      Text(
+                                        _dmLinkTitle.isEmpty
+                                            ? 'Instagram post'
+                                            : _dmLinkTitle,
                                         style: TextStyle(
                                           fontSize: 7.5,
                                           color: Colors.black87,
@@ -900,9 +933,11 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Row(
-                                          children: const [
+                                          children: [
                                             Text(
-                                              'Riya',
+                                              _instagramProfile['username']
+                                                      ?.toString() ??
+                                                  'Instagram account',
                                               style: TextStyle(
                                                 fontSize: 8.5,
                                                 fontWeight: FontWeight.w600,
@@ -920,10 +955,11 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                           ],
                                         ),
                                         RichText(
-                                          text: const TextSpan(
+                                          text: TextSpan(
                                             children: [
                                               TextSpan(
-                                                text: '@Riya ',
+                                                text:
+                                                    '@${_instagramProfile['username']?.toString() ?? 'Instagram account'} ',
                                                 style: TextStyle(
                                                   fontSize: 7.5,
                                                   fontWeight: FontWeight.w600,
@@ -931,7 +967,9 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                                 ),
                                               ),
                                               TextSpan(
-                                                text: 'Check Your DM',
+                                                text: _autoReplies.isNotEmpty
+                                                    ? _autoReplies.first
+                                                    : 'Thanks for your comment.',
                                                 style: TextStyle(
                                                   fontSize: 7.5,
                                                   color: Colors.black87,
@@ -1207,8 +1245,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
-                                      "Hey there!\nThanks a lot for reaching out really excited to see your interest. You're just one step away from getting everything you need. Tap below and I'll send the details right now",
+                                    Text(
+                                      _openingMessageText,
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
                                         fontSize: 6.5,
@@ -1237,8 +1275,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                             ),
                                           ],
                                         ),
-                                        child: const Text(
-                                          'Send me the link',
+                                        child: Text(
+                                          _openingButtonText,
                                           style: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontSize: 6.5,
@@ -1302,8 +1340,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
-                                      'Before I send you the details\n\nPlease follow the profile first,then tap "I\'m following" below to continue',
+                                    Text(
+                                      _followPrompt1Controller.text,
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
                                         fontSize: 6.5,
@@ -1324,8 +1362,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                             10,
                                           ),
                                         ),
-                                        child: const Text(
-                                          'Visit Profile',
+                                        child: Text(
+                                          _visitProfileText,
                                           style: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontSize: 6.5,
@@ -1348,8 +1386,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                             10,
                                           ),
                                         ),
-                                        child: const Text(
-                                          "I'm following",
+                                        child: Text(
+                                          _followingText,
                                           style: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontSize: 6.5,
@@ -1435,8 +1473,13 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          const Text(
-                                            'Hey\nThanks for texting, Here\nis the link',
+                                          Text(
+                                            _step3MessageController.text
+                                                    .trim()
+                                                    .isEmpty
+                                                ? 'Your DM message will appear here.'
+                                                : _step3MessageController.text
+                                                      .trim(),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
                                               fontSize: 6.5,
@@ -1459,8 +1502,10 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                                                 width: 0.8,
                                               ),
                                             ),
-                                            child: const Text(
-                                              'Click Here',
+                                            child: Text(
+                                              _dmLinkTitle.isEmpty
+                                                  ? 'Open Link'
+                                                  : _dmLinkTitle,
                                               style: TextStyle(
                                                 fontFamily: 'Poppins',
                                                 fontSize: 6.5,
@@ -1791,7 +1836,7 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Openning Message',
+                  'Opening Message',
                   style: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 14,
@@ -1824,6 +1869,7 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                     onChanged: (value) {
                       setState(() {
                         _openingMessage = value;
+                        if (value) _askToFollowBeforeDm = false;
                       });
                       _showOpeningMessageBottomSheet(context);
                     },
@@ -1882,6 +1928,7 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                     onChanged: (value) {
                       setState(() {
                         _askToFollowBeforeDm = value;
+                        if (value) _openingMessage = false;
                       });
                       _showAskToFollowBeforeDmBottomSheet(context);
                     },
@@ -1956,6 +2003,44 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                         : null,
                     instagramProfile: _instagramProfile,
                     automationTitle: 'Comment Automation',
+                    commentDraft: CommentAutomationDraft(
+                      name: _nameController.text.trim(),
+                      postId:
+                          _selectedPostIndex > 0 &&
+                              _selectedPostIndex <= _instagramMedia.length
+                          ? (_instagramMedia[_selectedPostIndex - 1]['id']
+                                    ?.toString() ??
+                                '')
+                          : null,
+                      applyToAllPosts: _allPostReel,
+                      triggerType: _anyComment
+                          ? 'any_comment'
+                          : 'specific_keywords',
+                      keywords: _anyComment
+                          ? const []
+                          : _keywordsController.text
+                                .split(',')
+                                .map((keyword) => keyword.trim())
+                                .where((keyword) => keyword.isNotEmpty)
+                                .toList(),
+                      dmMessage: _step3MessageController.text.trim(),
+                      dmLink: _dmLink.trim(),
+                      dmLinkTitle: _dmLinkTitle.trim(),
+                      openingMessageEnabled: _openingMessage,
+                      openingMessageText: _openingMessageText,
+                      openingMessageButtonText: _openingButtonText,
+                      askToFollowEnabled: _askToFollowBeforeDm,
+                      followPromptText: _followPrompt1Controller.text.trim(),
+                      visitProfileButtonText: _visitProfileText,
+                      imFollowingButtonText: _followingText,
+                      replyPublicly: _replyPublicly,
+                      publicReplies: _replyPublicly
+                          ? List<String>.from(_autoReplies)
+                          : const [],
+                      instagramUsername:
+                          _instagramProfile['username']?.toString() ?? '',
+                      image: _selectedStep3Image,
+                    ),
                   ),
                 );
               }
@@ -2131,36 +2216,20 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
     );
     return Row(
       children: [
-        ClipOval(
-          child: avatarUrl == null
-              ? Container(
-                  width: 18,
-                  height: 18,
-                  color: const Color(0xFF6B4EFF),
-                  child: const Icon(
-                    Icons.person,
-                    size: 12,
-                    color: Colors.white,
-                  ),
-                )
-              : Image.network(
-                  avatarUrl,
-                  width: 18,
-                  height: 18,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    width: 18,
-                    height: 18,
-                    color: const Color(0xFF6B4EFF),
-                    child: const Icon(
-                      Icons.person,
-                      size: 12,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-        ),
-        const SizedBox(width: 4),
+        if (avatarUrl != null) ...[
+          ClipOval(
+            child: Image.network(
+              avatarUrl,
+              width: 18,
+              height: 18,
+              fit: BoxFit.cover,
+              headers: HomeApi.instagramImageHeaders,
+              errorBuilder: (context, error, stackTrace) =>
+                  const SizedBox.shrink(),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
         Flexible(
           child: Text(
             username,
@@ -2878,6 +2947,7 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                           onPressed: () {
                             setState(() {
                               _askToFollowBeforeDm = true;
+                              _openingMessage = false;
                             });
                             Navigator.pop(context);
                           },
@@ -3110,11 +3180,8 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
   }
 
   void _showOpeningMessageBottomSheet(BuildContext context) {
-    final TextEditingController
-    openingMessageController = TextEditingController(
-      text:
-          "Hey there 👋✨\nThanks a lot for reaching out — really excited to see your interest 😊\nYou're just one step away from getting everything you need.Tap below and I'll send the details right over 🚀",
-    );
+    final TextEditingController openingMessageController =
+        TextEditingController(text: _openingMessageText);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -3141,7 +3208,7 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'Openning Message',
+                        'Opening Message',
                         style: TextStyle(
                           fontFamily: 'Poppins',
                           fontSize: 18,
@@ -3305,6 +3372,9 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                         onPressed: () {
                           setState(() {
                             _openingMessage = true;
+                            _askToFollowBeforeDm = false;
+                            _openingMessageText = openingMessageController.text
+                                .trim();
                           });
                           Navigator.pop(context);
                         },
@@ -3690,6 +3760,10 @@ class _CreateAutomationScreenState extends State<CreateAutomationScreen> {
                   ),
                   child: ElevatedButton(
                     onPressed: () {
+                      setState(() {
+                        _dmLinkTitle = titleController.text.trim();
+                        _dmLink = linkController.text.trim();
+                      });
                       Navigator.pop(context);
                     },
                     style: ElevatedButton.styleFrom(

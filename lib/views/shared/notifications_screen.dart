@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/auth_api.dart';
 import '../../services/notification_api.dart';
+import '../creator/notification_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -47,17 +48,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await NotificationApi.markAllRead();
       if (!mounted) return;
       setState(() {
-        _notifications = _notifications
-            .map(
-              (item) => AppNotification(
-                id: item.id,
-                title: item.title,
-                body: item.body,
-                isRead: true,
-                createdAt: item.createdAt,
-              ),
-            )
-            .toList();
+        _notifications = _notifications.map((item) => item.asRead()).toList();
       });
     } on ApiException catch (error) {
       if (mounted) _message(error.message);
@@ -72,19 +63,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await NotificationApi.markRead(item.id);
       if (!mounted) return;
       setState(() {
-        _notifications = _notifications
-            .map(
-              (entry) => entry.id == item.id
-                  ? AppNotification(
-                      id: entry.id,
-                      title: entry.title,
-                      body: entry.body,
-                      isRead: true,
-                      createdAt: entry.createdAt,
-                    )
-                  : entry,
-            )
-            .toList();
+        _notifications = [
+          for (final entry in _notifications)
+            entry.id == item.id ? entry.asRead() : entry,
+        ];
       });
     } on ApiException catch (error) {
       if (mounted) _message(error.message);
@@ -96,108 +78,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   ).showSnackBar(SnackBar(content: Text(value)));
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Notifications'),
-      actions: [
-        TextButton(
-          onPressed: _markingAll || _notifications.every((item) => item.isRead)
-              ? null
-              : _markAllRead,
-          child: Text(_markingAll ? 'Saving…' : 'Mark all read'),
-        ),
-      ],
-    ),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: _error != null
-                ? ListView(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(_error!, textAlign: TextAlign.center),
-                      ),
-                    ],
-                  )
-                : _notifications.isEmpty
-                ? ListView(
-                    children: const [
-                      SizedBox(height: 150),
-                      Icon(Icons.notifications_none_rounded, size: 48),
-                      SizedBox(height: 12),
-                      Center(child: Text('You have no notifications yet.')),
-                    ],
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _notifications.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, index) {
-                      final item = _notifications[index];
-                      return Material(
-                        color: item.isRead
-                            ? Colors.white
-                            : const Color(0xFFF1EEFF),
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => _open(item),
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFFE4DFFF),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  item.isRead
-                                      ? Icons.notifications_none_rounded
-                                      : Icons.notifications_rounded,
-                                  color: const Color(0xFF6B4EFF),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.title,
-                                        style: TextStyle(
-                                          fontWeight: item.isRead
-                                              ? FontWeight.w500
-                                              : FontWeight.w700,
-                                        ),
-                                      ),
-                                      if (item.body.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(item.body),
-                                      ],
-                                      if (item.createdAt != null) ...[
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          item.createdAt!,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
+  Widget build(BuildContext context) => NotificationScreen(
+    notifications: _notifications,
+    loading: _loading,
+    error: _error,
+    markingAll: _markingAll,
+    onRefresh: _load,
+    onMarkAllRead: _markAllRead,
+    onMarkRead: _open,
   );
 }

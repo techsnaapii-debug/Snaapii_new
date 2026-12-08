@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../services/instagram_access_gate.dart';
 import 'comment_viewdetails_screen.dart';
 import 'dm_shoecollection_screen.dart';
@@ -44,11 +45,7 @@ class AutomationDashboardScreen extends StatelessWidget {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(

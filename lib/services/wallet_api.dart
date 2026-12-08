@@ -1,6 +1,11 @@
 import 'auth_api.dart';
+import 'dart:convert';
+import 'package:uuid/uuid.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class WalletApi {
+  static const _selectedPayoutAccountKey = 'selected_payout_account_id';
+  static const _storage = FlutterSecureStorage();
   static Future<Map<String, dynamic>> _currentUser(int roleId) async {
     final user = await AuthApi.readUser();
     if (user == null || user['user_id'] == null) {
@@ -36,6 +41,21 @@ class WalletApi {
       throw const ApiException('The server returned an invalid wallet.');
     }
     return Map<String, dynamic>.from(data);
+  }
+
+  static Future<List<Map<String, dynamic>>> withdrawalHistory() async {
+    await _currentUser(2);
+    final result = await AuthApi.request('GET', '/api/creator/withdrawals');
+    final data = result['data'];
+    final records = data is List
+        ? data
+        : data is Map && data['withdrawals'] is List
+        ? data['withdrawals'] as List
+        : const <dynamic>[];
+    return records
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   static Future<List<Map<String, dynamic>>> payoutAccounts() async {
@@ -79,23 +99,76 @@ class WalletApi {
     return _dataMap(result);
   }
 
-  static Future<void> withdraw({
+  static Future<Map<String, dynamic>> withdraw({
     required num amount,
     required int payoutAccountId,
   }) async {
-    await _currentUser(2);
-    await AuthApi.request('POST', '/api/creator/withdraw', {
-      'amount': amount,
-      'payout_account_id': payoutAccountId,
-    });
+    final user = await _currentUser(2);
+    final fingerprint = '${user['user_id']}:$amount:$payoutAccountId';
+    const storageKey = 'pending_withdrawal_request';
+    final saved = await _storage.read(key: storageKey);
+    Map<String, dynamic>? pending;
+    if (saved != null) {
+      try {
+        pending = jsonDecode(saved) as Map<String, dynamic>;
+      } on FormatException {
+        pending = null;
+      }
+    }
+    final key = pending?['fingerprint'] == fingerprint
+        ? pending!['key'] as String
+        : const Uuid().v4();
+    await _storage.write(
+      key: storageKey,
+      value: jsonEncode({'fingerprint': fingerprint, 'key': key}),
+    );
+    final result = await AuthApi.requestWithHeaders(
+      'POST',
+      '/api/creator/withdraw',
+      {'amount': amount, 'payout_account_id': payoutAccountId},
+      {'Idempotency-Key': key},
+    );
+    // A received result completes this attempt, including duplicate results.
+    // Exceptions leave the key intact so ambiguous retries cannot pay twice.
+    await _storage.delete(key: storageKey);
+    return result;
   }
 
+  static Future<void> removePayoutAccount(int payoutAccountId) async {
+    await _currentUser(2);
+    await AuthApi.request('DELETE', '/api/creator/payout-account', {
+      'payout_account_id': payoutAccountId,
+    });
+    final selected = await selectedPayoutAccountId();
+    if (selected == payoutAccountId) {
+      await _storage.delete(key: _selectedPayoutAccountKey);
+    }
+  }
+
+  static Future<void> selectPayoutAccount(int payoutAccountId) => _storage
+      .write(key: _selectedPayoutAccountKey, value: payoutAccountId.toString());
+
+  static Future<int?> selectedPayoutAccountId() async =>
+      int.tryParse(await _storage.read(key: _selectedPayoutAccountKey) ?? '');
+
   static Future<Map<String, dynamic>> createBrandTopUp(num amount) async {
-    await _currentUser(3);
+    final user = await _currentUser(3);
     final result = await AuthApi.request(
       'POST',
       '/api/brand-wallet/add-money',
-      {'amount': amount},
+      {'brand_user_id': user['user_id'], 'amount': amount},
+    );
+    return _dataMap(result);
+  }
+
+  static Future<Map<String, dynamic>> verifyBrandTopUp(
+    String paymentOrderId,
+  ) async {
+    await _currentUser(3);
+    final result = await AuthApi.request(
+      'POST',
+      '/api/brand-wallet/verify-payment',
+      {'payment_order_id': paymentOrderId, 'order_id': paymentOrderId},
     );
     return _dataMap(result);
   }

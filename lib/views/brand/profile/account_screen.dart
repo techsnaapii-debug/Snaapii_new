@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../services/auth_api.dart';
+import '../../../services/instagram_api.dart';
 import '../../shared/change_password_screen.dart';
 import '../my_campaign/onboarding_screen.dart';
 
@@ -43,11 +45,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       children: [
                         GestureDetector(
                           onTap: () => Get.back(),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -348,7 +346,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         child: OutlinedButton(
                           onPressed: () async {
                             try {
-                              await AuthApi.disconnectInstagram();
+                              await InstagramApi.disconnect();
                               if (!dialogContext.mounted) return;
                               Navigator.of(dialogContext).pop();
                               ScaffoldMessenger.of(context).showSnackBar(

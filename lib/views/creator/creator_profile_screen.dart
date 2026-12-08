@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,7 +8,7 @@ import 'creator_chat_screen.dart';
 import 'creator_home_screen.dart';
 import 'creator_setting_screen.dart';
 import 'explore_screen.dart';
-import 'instagram_screen.dart';
+import '../../services/auth_api.dart';
 import '../../services/profile_api.dart';
 import '../../services/home_api.dart';
 import '../../services/instagram_api.dart';
@@ -25,45 +27,145 @@ class _CreatorProfileScreenState extends State<CreatorProfileScreen>
   String _name = '';
   String _location = '';
   String? _avatarUrl;
-  bool _instagramConnected = false;
+  StreamSubscription<void>? _instagramChanges;
+  InstagramConnectionStatus? _instagramStatus;
+  int _instagramCheck = 0;
+  bool _instagramCheckFailed = false;
+
+  bool get _checkingInstagram =>
+      _instagramStatus == null && !_instagramCheckFailed;
+  bool _openingMetaLogin = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _instagramChanges = InstagramApi.connectionChanges.listen((_) {
+      unawaited(_loadInstagramConnection());
+    });
     _loadProfile();
+    _loadInstagramConnection();
   }
 
   @override
   void dispose() {
+    _instagramChanges?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadProfile();
+    if (state == AppLifecycleState.resumed) {
+      _loadProfile();
+      _loadInstagramConnection();
+    }
   }
 
   Future<void> _loadProfile() async {
     try {
-      final results = await Future.wait<Object>([
-        ProfileApi.creatorProfile(),
-        InstagramApi.connectionStatus(),
-      ]);
-      final profile = results[0] as Map<String, dynamic>;
-      final instagram = results[1] as InstagramConnectionStatus;
+      final profile = await ProfileApi.creatorProfile();
       if (!mounted) return;
       setState(() {
         _name = profile['name']?.toString() ?? '';
         _location = [profile['city'], profile['state']]
             .where((part) => part != null && part.toString().isNotEmpty)
             .join(', ');
-        _avatarUrl = HomeApi.mediaUrl(profile['profile_picture_url']);
-        _instagramConnected = instagram.connected;
       });
-    } catch (_) {
-      // Do not display another creator's placeholder profile.
+    } on ApiException {
+      // Keep the current account details while the profile request is unavailable.
+    }
+  }
+
+  Future<void> _loadInstagramConnection() async {
+    if (!mounted) return;
+    final check = ++_instagramCheck;
+    if (_instagramCheckFailed) setState(() => _instagramCheckFailed = false);
+    try {
+      final status = await InstagramApi.connectionStatus();
+      if (!mounted || check != _instagramCheck) return;
+      setState(() {
+        if (!status.connected ||
+            _instagramStatus?.username != status.username) {
+          _avatarUrl = null;
+        }
+        _instagramStatus = status;
+      });
+      if (!status.connected) return;
+    } on ApiException {
+      if (!mounted || check != _instagramCheck) return;
+      setState(() {
+        _instagramStatus = null;
+        _instagramCheckFailed = true;
+        _avatarUrl = null;
+      });
+      return;
+    }
+    try {
+      final instagram = await HomeApi.creatorInstagramProfile();
+      final profile = instagram['profile'];
+      final avatarUrl = HomeApi.mediaUrl(
+        profile is Map ? profile['profile_picture_url'] : null,
+      );
+      if (mounted && check == _instagramCheck) {
+        setState(() => _avatarUrl = avatarUrl);
+      }
+    } on ApiException catch (error) {
+      // Profile-full returns 400 when the user's Instagram link is unavailable.
+      if (error.statusCode == 400 && mounted && check == _instagramCheck) {
+        setState(() {
+          _instagramStatus = const InstagramConnectionStatus(
+            connected: false,
+            reconnectRequired: true,
+          );
+          _avatarUrl = null;
+        });
+      }
+    }
+  }
+
+  String get _instagramLabel {
+    if (_openingMetaLogin) return 'Opening Meta...';
+    if (_checkingInstagram) return 'Checking Instagram...';
+    if (_instagramCheckFailed) return 'Retry Instagram status';
+    if (_instagramStatus?.reconnectRequired == true) {
+      return 'Reconnect Instagram';
+    }
+    if (_instagramStatus?.connected == true) return 'Instagram Connected';
+    return 'Verify with Instagram';
+  }
+
+  VoidCallback? get _instagramAction {
+    if (_openingMetaLogin ||
+        _checkingInstagram ||
+        _instagramStatus?.connected == true) {
+      return null;
+    }
+    return _instagramCheckFailed ? _loadInstagramConnection : _connectInstagram;
+  }
+
+  Future<void> _connectInstagram() async {
+    if (_openingMetaLogin) return;
+    setState(() => _openingMetaLogin = true);
+    try {
+      await InstagramApi.startConnection();
+      if (mounted) {
+        Get.snackbar(
+          'Continue in Meta',
+          'Finish the Instagram login, then return to Snaapii.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } on ApiException catch (exception) {
+      if (mounted) {
+        Get.snackbar(
+          'Instagram connection',
+          exception.message,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingMetaLogin = false);
     }
   }
 
@@ -117,6 +219,7 @@ class _CreatorProfileScreenState extends State<CreatorProfileScreen>
                                   () => const CreatorSettingScreen(),
                                 );
                                 _loadProfile();
+                                _loadInstagramConnection();
                               },
                               behavior: HitTestBehavior.opaque,
                               child: const Icon(
@@ -145,38 +248,22 @@ class _CreatorProfileScreenState extends State<CreatorProfileScreen>
                               children: [
                                 Row(
                                   children: [
-                                    ClipOval(
-                                      child: _avatarUrl != null
-                                          ? Image.network(
-                                              _avatarUrl!,
-                                              width: 92,
-                                              height: 92,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, _, _) =>
-                                                  const Icon(Icons.person),
-                                            )
-                                          : Image.asset(
-                                              'assets/images/user_avatar.png',
-                                              width: 92,
-                                              height: 92,
-                                              fit: BoxFit.cover,
-                                              errorBuilder:
-                                                  (
-                                                    context,
-                                                    error,
-                                                    stackTrace,
-                                                  ) => Container(
-                                                    width: 92,
-                                                    height: 92,
-                                                    color: const Color(
-                                                      0xFF9E8EFE,
-                                                    ),
-                                                    child: const Icon(
-                                                      Icons.person,
-                                                      size: 50,
-                                                      color: Colors.white,
-                                                    ),
-                                                  ),
+                                    SizedBox(
+                                      width: 92,
+                                      height: 92,
+                                      child: _avatarUrl == null
+                                          ? const SizedBox.shrink()
+                                          : ClipOval(
+                                              child: Image.network(
+                                                _avatarUrl!,
+                                                width: 92,
+                                                height: 92,
+                                                fit: BoxFit.cover,
+                                                headers: HomeApi
+                                                    .instagramImageHeaders,
+                                                errorBuilder: (_, _, _) =>
+                                                    const SizedBox.shrink(),
+                                              ),
                                             ),
                                     ),
                                     const SizedBox(width: 16),
@@ -492,10 +579,7 @@ class _CreatorProfileScreenState extends State<CreatorProfileScreen>
 
         Center(
           child: GestureDetector(
-            onTap: () async {
-              await Get.to(() => const InstagramScreen());
-              _loadProfile();
-            },
+            onTap: _instagramAction,
             behavior: HitTestBehavior.opaque,
             child: Container(
               width: 290,
@@ -526,9 +610,7 @@ class _CreatorProfileScreenState extends State<CreatorProfileScreen>
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    _instagramConnected
-                        ? 'Instagram Connected'
-                        : 'Verify with Instagram',
+                    _instagramLabel,
                     style: const TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 16,

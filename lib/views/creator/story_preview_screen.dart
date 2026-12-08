@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'automation_dashboard_screen.dart';
 import 'package:snaapii/widgets/creator_widget/live_automation_preview_slides.dart';
 import 'package:snaapii/widgets/creator_widget/automation_live_dialog.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class StoryPreviewScreen extends StatefulWidget {
   final String? storyImage;
@@ -131,11 +132,7 @@ class _StoryPreviewScreenState extends State<StoryPreviewScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 10),
                         const Text(

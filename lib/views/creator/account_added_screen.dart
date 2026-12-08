@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'wallet_screen.dart';
 
 class AccountAddedScreen extends StatelessWidget {
   final String accountType;
 
-  const AccountAddedScreen({super.key, this.accountType = 'Bank Account'});
+  const AccountAddedScreen({
+    super.key,
+    this.accountType = 'Bank Account',
+    this.returnToWithdrawal = false,
+  });
+  final bool returnToWithdrawal;
 
   @override
   Widget build(BuildContext context) {
@@ -39,11 +45,7 @@ class AccountAddedScreen extends StatelessWidget {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(
@@ -183,6 +185,15 @@ class AccountAddedScreen extends StatelessWidget {
 
                           GestureDetector(
                             onTap: () {
+                              if (returnToWithdrawal) {
+                                Navigator.of(context).popUntil(
+                                  (route) =>
+                                      route.settings.name ==
+                                          '/withdrawal-selection' ||
+                                      route.isFirst,
+                                );
+                                return;
+                              }
                               Get.offAll(() => const WalletScreen());
                             },
                             behavior: HitTestBehavior.opaque,

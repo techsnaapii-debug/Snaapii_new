@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../services/auth_api.dart';
-import '../brand/my_campaign/login_screen.dart';
+import '../brand/my_campaign/onboarding_screen.dart';
 import '../brand/profile/about_screen.dart';
 import '../brand/profile/account_screen.dart';
 import '../brand/profile/contact_screen.dart';
 import '../brand/profile/feedback_screen.dart';
 import '../brand/profile/help_screen.dart';
-import '../shared/articles_screen.dart';
+import 'creator_chat_screen.dart';
 import 'edit_profile_screen.dart';
-import 'explore_screen.dart';
 import 'refer_earn_screen.dart';
 import 'wallet_screen.dart';
 
@@ -53,7 +53,6 @@ class _CreatorSettingScreenState extends State<CreatorSettingScreen> {
       'hasChevron': false,
     },
     {'title': 'Campaign', 'icon': Icons.campaign_rounded, 'hasChevron': false},
-    {'title': 'Articles', 'icon': Icons.article_outlined, 'hasChevron': true},
     {'title': 'Account', 'icon': Icons.person_rounded, 'hasChevron': true},
     {'title': 'About', 'icon': Icons.info_rounded, 'hasChevron': true},
     {
@@ -101,11 +100,7 @@ class _CreatorSettingScreenState extends State<CreatorSettingScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -183,9 +178,10 @@ class _CreatorSettingScreenState extends State<CreatorSettingScreen> {
                                         'Refer & Earn') {
                                       Get.to(() => const ReferEarnScreen());
                                     } else if (item['title'] == 'Campaign') {
-                                      Get.to(() => const ExploreScreen());
-                                    } else if (item['title'] == 'Articles') {
-                                      Get.to(() => const ArticlesScreen());
+                                      Get.to(
+                                        () =>
+                                            const CreatorChatScreen.campaignManagement(),
+                                      );
                                     } else if (item['title'] == 'Account') {
                                       Get.to(() => const AccountScreen());
                                     } else if (item['title'] == 'About') {
@@ -333,9 +329,7 @@ class _CreatorSettingScreenState extends State<CreatorSettingScreen> {
                             await AuthApi.logout();
                             if (!dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
-                            Get.offAll(
-                              () => const LoginScreen(isCreator: true),
-                            );
+                            Get.offAll(() => const OnboardingScreen());
                           } catch (_) {
                             if (dialogContext.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(

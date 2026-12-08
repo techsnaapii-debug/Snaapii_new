@@ -1,6 +1,20 @@
 import 'auth_api.dart';
 
 class ProfileApi {
+  static Future<Map<String, dynamic>> creatorById(String userId) async {
+    final response = await AuthApi.request(
+      'GET',
+      '/api/creator/creators/${Uri.encodeComponent(userId)}',
+    );
+    final data = response['data'];
+    if (data is! Map) {
+      throw const ApiException(
+        'The server returned an invalid creator profile.',
+      );
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   static Future<Map<String, dynamic>> currentUser(int expectedRole) async {
     final user = await AuthApi.readUser();
     if (user == null || user['user_id'] == null) {

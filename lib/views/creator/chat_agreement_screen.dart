@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/creator_widget/otp_bottom_sheet_content.dart';
 import 'creator_full_chat_screen.dart';
@@ -358,11 +359,7 @@ class _ChatAgreementScreenState extends State<ChatAgreementScreen> {
                           behavior: HitTestBehavior.opaque,
                           child: const Padding(
                             padding: EdgeInsets.all(4.0),
-                            child: Icon(
-                              Icons.arrow_back_ios_new,
-                              color: Color(0xFF8655FE),
-                              size: 20,
-                            ),
+                            child: AppBackIcon(),
                           ),
                         ),
                         const SizedBox(width: 8),

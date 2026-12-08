@@ -2,20 +2,52 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../widgets/custom_button.dart';
 import 'basic_details_screen.dart';
 import 'my_campaign_2_screen.dart';
 import 'publish_campaign_screen.dart';
 import '../../../models/campaign_draft.dart';
+import '../../../services/campaign_api.dart';
+import '../../../services/auth_api.dart';
+import '../../../services/home_api.dart';
+import '../../shared/campaign_sample_video.dart';
 
-class PreviewScreen extends StatelessWidget {
+class PreviewScreen extends StatefulWidget {
   const PreviewScreen({super.key, this.imageFile});
 
   final File? imageFile;
 
   @override
+  State<PreviewScreen> createState() => _PreviewScreenState();
+}
+
+class _PreviewScreenState extends State<PreviewScreen> {
+  bool _savingDraft = false;
+
+  Future<void> _saveDraft() async {
+    if (_savingDraft) return;
+    setState(() => _savingDraft = true);
+    try {
+      await CampaignApi.saveDraft(CampaignDraft.current);
+      CampaignDraft.current.clear();
+      if (!mounted) return;
+      Get.offAll(() => const MyCampaign2Screen(initialTab: 'Draft'));
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _savingDraft = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final draft = CampaignDraft.current;
+    final imageUrl = HomeApi.campaignImageUrl(draft.imageUrl);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -42,11 +74,7 @@ class PreviewScreen extends StatelessWidget {
                       children: [
                         GestureDetector(
                           onTap: () => Get.back(),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -89,20 +117,37 @@ class PreviewScreen extends StatelessWidget {
                                   ),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(14),
-                                    child: imageFile != null
+                                    child: widget.imageFile != null
                                         ? Image.file(
-                                            imageFile!,
+                                            widget.imageFile!,
                                             height: 140,
                                             width: double.infinity,
                                             fit: BoxFit.cover,
                                           )
-                                        : Image.asset(
-                                            'assets/images/banner_2.jpg',
+                                        : imageUrl == null
+                                        ? const SizedBox(
+                                            height: 140,
+                                            width: double.infinity,
+                                            child: Icon(Icons.image_outlined),
+                                          )
+                                        : Image.network(
+                                            imageUrl,
                                             height: 140,
                                             width: double.infinity,
                                             fit: BoxFit.cover,
+                                            errorBuilder: (_, _, _) =>
+                                                const SizedBox(
+                                                  height: 140,
+                                                  child: Icon(
+                                                    Icons.broken_image_outlined,
+                                                  ),
+                                                ),
                                           ),
                                   ),
+                                ),
+                                CampaignSampleVideo(
+                                  file: draft.video,
+                                  url: draft.videoUrl,
                                 ),
 
                                 Padding(
@@ -303,8 +348,8 @@ class PreviewScreen extends StatelessWidget {
                             padding: const EdgeInsets.all(16),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
-                              children: const [
-                                Text(
+                              children: [
+                                const Text(
                                   'About Campaign',
                                   style: TextStyle(
                                     fontFamily: 'Poppins',
@@ -313,12 +358,12 @@ class PreviewScreen extends StatelessWidget {
                                     color: Color(0xFF9E8EFE),
                                   ),
                                 ),
-                                SizedBox(height: 8),
+                                const SizedBox(height: 8),
                                 Text(
-                                  'Artificial Intelligence (AI) is technology enabling '
-                                  'machines to mimic human intelligence, learning from '
-                                  'data to reason, solve problems.',
-                                  style: TextStyle(
+                                  draft.description.trim().isEmpty
+                                      ? 'No campaign description provided.'
+                                      : draft.description.trim(),
+                                  style: const TextStyle(
                                     fontFamily: 'Poppins',
                                     fontSize: 13,
                                     height: 1.6,
@@ -348,6 +393,7 @@ class PreviewScreen extends StatelessWidget {
                                 backgroundColor: const Color(0xFFF9F8FF),
                                 textColor: const Color(0xFF000000),
                                 onTap: () {
+                                  if (_savingDraft) return;
                                   Get.offAll(() => const BasicDetailsScreen());
                                 },
                               ),
@@ -359,14 +405,7 @@ class PreviewScreen extends StatelessWidget {
                                 imagePath: 'assets/images/draft_icon.png',
                                 backgroundColor: const Color(0xFFF9F8FF),
                                 textColor: const Color(0xFF000000),
-                                onTap: () {
-                                  MyCampaign2Screen.isDraftSaved = true;
-                                  Get.to(
-                                    () => const MyCampaign2Screen(
-                                      initialTab: 'Draft',
-                                    ),
-                                  );
-                                },
+                                onTap: _saveDraft,
                               ),
                             ),
                           ],
@@ -378,6 +417,7 @@ class PreviewScreen extends StatelessWidget {
                           isGradient: true,
                           width: double.infinity,
                           onTap: () {
+                            if (_savingDraft) return;
                             Get.to(() => const PublishCampaignScreen());
                           },
                         ),

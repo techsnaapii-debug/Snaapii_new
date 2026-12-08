@@ -6,6 +6,7 @@ import 'wallet_kyc_screen.dart';
 import 'package:snaapii/widgets/creator_widget/creator_input_field.dart';
 import 'package:snaapii/widgets/creator_widget/kyc_success_view.dart';
 import 'package:snaapii/widgets/creator_widget/kyc_why_card.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class KycVerificationScreen extends StatefulWidget {
   const KycVerificationScreen({super.key});
@@ -61,11 +62,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
                               GestureDetector(
                                 onTap: () => Get.back(),
                                 behavior: HitTestBehavior.opaque,
-                                child: const Icon(
-                                  Icons.arrow_back_ios_new,
-                                  color: Color(0xFF6B4EFF),
-                                  size: 22,
-                                ),
+                                child: const AppBackIcon(),
                               ),
                               const SizedBox(width: 8),
                               const Text(

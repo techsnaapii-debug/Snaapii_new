@@ -8,6 +8,7 @@ import 'package:snaapii/widgets/creator_widget/automation_active_card.dart';
 import 'package:snaapii/widgets/creator_widget/automation_confirmation_dialog.dart';
 import 'package:snaapii/widgets/creator_widget/performance_metric_card.dart';
 import 'package:snaapii/widgets/creator_widget/shoe_collection_card.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class DmShoeCollectionScreen extends StatefulWidget {
   const DmShoeCollectionScreen({super.key});
@@ -46,11 +47,7 @@ class _DmShoeCollectionScreenState extends State<DmShoeCollectionScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(

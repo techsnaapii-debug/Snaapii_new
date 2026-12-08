@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
+
+import '../../services/home_api.dart';
 
 class GrowthTipsReelScreen extends StatefulWidget {
+  final List<Map<String, dynamic>> videos;
   final int initialIndex;
 
-  const GrowthTipsReelScreen({super.key, this.initialIndex = 0});
+  const GrowthTipsReelScreen({
+    super.key,
+    required this.videos,
+    this.initialIndex = 0,
+  });
 
   @override
   State<GrowthTipsReelScreen> createState() => _GrowthTipsReelScreenState();
@@ -15,16 +23,24 @@ class _GrowthTipsReelScreenState extends State<GrowthTipsReelScreen> {
   late PageController _pageController;
   int _currentIndex = 0;
 
-  final List<String> _videos = [
-    'assets/images/dvideo_1.mp4',
-    'assets/images/dvideo_1.mp4',
-    'assets/images/dvideo_1.mp4',
-  ];
+  late final List<({int index, String url, String title})> _videos;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, _videos.length - 1);
+    _videos = [
+      for (final (index, video) in widget.videos.indexed)
+        if (HomeApi.mediaUrl(video['video_url']) case final url?)
+          (
+            index: index,
+            url: url,
+            title: video['title']?.toString() ?? 'Video',
+          ),
+    ];
+    final selected = _videos.indexWhere(
+      (video) => video.index == widget.initialIndex,
+    );
+    _currentIndex = selected < 0 ? 0 : selected;
     _pageController = PageController(initialPage: _currentIndex);
   }
 
@@ -52,26 +68,35 @@ class _GrowthTipsReelScreenState extends State<GrowthTipsReelScreen> {
             child: Stack(
               children: [
                 // Vertical PageView for Reels
-                PageView.builder(
-                  controller: _pageController,
-                  scrollDirection: Axis.vertical,
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
+                if (_videos.isEmpty)
+                  const Center(
+                    child: Text(
+                      'No Growth Tips videos available yet.',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  )
+                else
+                  PageView.builder(
+                    controller: _pageController,
+                    scrollDirection: Axis.vertical,
+                    physics: const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    itemCount: _videos.length,
+                    onPageChanged: (index) {
+                      setState(() {
+                        _currentIndex = index;
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      return _ReelVideoItem(
+                        key: ValueKey('video_$index'),
+                        videoUrl: _videos[index].url,
+                        title: _videos[index].title,
+                        isActive: index == _currentIndex,
+                      );
+                    },
                   ),
-                  itemCount: _videos.length,
-                  onPageChanged: (index) {
-                    setState(() {
-                      _currentIndex = index;
-                    });
-                  },
-                  itemBuilder: (context, index) {
-                    return _ReelVideoItem(
-                      key: ValueKey('video_$index'),
-                      videoPath: _videos[index],
-                      isActive: index == _currentIndex,
-                    );
-                  },
-                ),
 
                 // Back Button
                 Positioned(
@@ -90,11 +115,7 @@ class _GrowthTipsReelScreenState extends State<GrowthTipsReelScreen> {
                             shape: BoxShape.circle,
                             color: Colors.black.withValues(alpha: 0.4),
                           ),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(color: Colors.white),
                         ),
                       ),
                     ),
@@ -110,12 +131,14 @@ class _GrowthTipsReelScreenState extends State<GrowthTipsReelScreen> {
 }
 
 class _ReelVideoItem extends StatefulWidget {
-  final String videoPath;
+  final String videoUrl;
+  final String title;
   final bool isActive;
 
   const _ReelVideoItem({
     super.key,
-    required this.videoPath,
+    required this.videoUrl,
+    required this.title,
     required this.isActive,
   });
 
@@ -126,6 +149,7 @@ class _ReelVideoItem extends StatefulWidget {
 class _ReelVideoItemState extends State<_ReelVideoItem> {
   VideoPlayerController? _controller;
   bool _isInitialized = false;
+  bool _failed = false;
   bool _isPlaying = true;
   double _progress = 0.0;
 
@@ -135,20 +159,22 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
     _initVideo();
   }
 
-  void _initVideo() {
-    _controller = VideoPlayerController.asset(widget.videoPath)
-      ..initialize().then((_) {
-        if (!mounted) return;
-        setState(() {
-          _isInitialized = true;
-        });
-        _controller?.setLooping(true);
-        if (widget.isActive && _isPlaying) {
-          _controller?.play();
-        }
-      });
-
-    _controller?.addListener(_onControllerUpdate);
+  Future<void> _initVideo() async {
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse(widget.videoUrl),
+    );
+    _controller = controller;
+    controller.addListener(_onControllerUpdate);
+    try {
+      await controller.initialize();
+      if (!mounted) return;
+      await controller.setLooping(true);
+      if (!mounted) return;
+      setState(() => _isInitialized = true);
+      if (widget.isActive && _isPlaying) await controller.play();
+    } on PlatformException {
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   void _onControllerUpdate() {
@@ -167,7 +193,7 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
   @override
   void didUpdateWidget(covariant _ReelVideoItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isActive != widget.isActive) {
+    if (_isInitialized && oldWidget.isActive != widget.isActive) {
       if (widget.isActive) {
         if (_isPlaying) {
           _controller?.play();
@@ -188,6 +214,7 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
   void _togglePlayPause() {
     setState(() {
       _isPlaying = !_isPlaying;
+      if (!_isInitialized || !widget.isActive) return;
       if (_isPlaying) {
         _controller?.play();
       } else {
@@ -205,7 +232,14 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
         fit: StackFit.expand,
         children: [
           // Video Player
-          if (_isInitialized && _controller != null)
+          if (_failed)
+            const Center(
+              child: Text(
+                'Video could not be loaded.',
+                style: TextStyle(color: Colors.white),
+              ),
+            )
+          else if (_isInitialized && _controller != null)
             FittedBox(
               fit: BoxFit.cover,
               clipBehavior: Clip.hardEdge,
@@ -224,7 +258,7 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
             ),
 
           // Play/Pause Center Indicator
-          if (!_isPlaying)
+          if (!_isPlaying && _isInitialized && !_failed)
             Center(
               child: Container(
                 padding: const EdgeInsets.all(18),
@@ -240,7 +274,24 @@ class _ReelVideoItemState extends State<_ReelVideoItem> {
               ),
             ),
 
-          // Bottom Progress Bar
+          Positioned(
+            left: 16,
+            right: 20,
+            bottom: 42,
+            child: SafeArea(
+              top: false,
+              child: Text(
+                widget.title,
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                ),
+              ),
+            ),
+          ),
+
           Positioned(
             left: 0,
             right: 0,

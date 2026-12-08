@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../services/ai_api.dart';
 import '../../../services/auth_api.dart';
 import '../../shared/role_navigation.dart';
@@ -8,10 +9,14 @@ import '../my_campaign/home_screen.dart';
 import '../my_campaign/my_campaign_screen.dart';
 import '../chat/chat_screen.dart';
 import '../chat/brand_chat_detail_screen.dart';
+import '../../creator/creator_chat_screen.dart';
+import '../../creator/creator_home_screen.dart';
 import '../../creator/explore_screen.dart';
 
 class AiScreen extends StatefulWidget {
-  const AiScreen({super.key});
+  const AiScreen({super.key, this.isCreator = false});
+
+  final bool isCreator;
 
   @override
   State<AiScreen> createState() => _AiScreenState();
@@ -30,6 +35,7 @@ class _AiScreenState extends State<AiScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final List<ChatMessage> _messages = [];
+  List<AiConversationSummary> _savedConversations = const [];
   String? _chatId;
   bool _isSending = false;
 
@@ -37,12 +43,30 @@ class _AiScreenState extends State<AiScreen> {
   void initState() {
     super.initState();
     _restoreLastConversation();
+    _loadSavedConversations();
+  }
+
+  Future<void> _loadSavedConversations() async {
+    final conversations = await AiApi.savedConversations();
+    if (mounted) setState(() => _savedConversations = conversations);
   }
 
   Future<void> _restoreLastConversation() async {
     try {
       final chatId = await AiApi.lastChatId();
       if (chatId == null || chatId.isEmpty) return;
+      await _openConversation(chatId, replaceCurrent: false);
+    } on ApiException {
+      // A deleted server-side conversation must not block a new chat.
+      await AiApi.clearLastChat();
+    }
+  }
+
+  Future<void> _openConversation(
+    String chatId, {
+    bool replaceCurrent = true,
+  }) async {
+    try {
       final history = await AiApi.history(chatId);
       final messages = <ChatMessage>[];
       for (final item in history) {
@@ -52,15 +76,20 @@ class _AiScreenState extends State<AiScreen> {
           messages.last.aiResponse = item.message;
         }
       }
+      await AiApi.selectConversation(chatId);
       if (!mounted) return;
       setState(() {
         _chatId = chatId;
+        if (replaceCurrent) _messages.clear();
         _messages.addAll(messages);
       });
       _scrollToBottom();
-    } on ApiException {
-      // A deleted server-side conversation must not block a new chat.
-      await AiApi.clearLastChat();
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
@@ -96,6 +125,7 @@ class _AiScreenState extends State<AiScreen> {
         pendingMessage.aiResponse = response.reply;
         pendingMessage.error = null;
       });
+      _loadSavedConversations();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => pendingMessage.error = error.message);
@@ -165,11 +195,7 @@ class _AiScreenState extends State<AiScreen> {
                                         height: 44,
                                         alignment: Alignment.centerLeft,
                                         color: Colors.transparent,
-                                        child: const Icon(
-                                          Icons.arrow_back_ios_new_rounded,
-                                          color: Color(0xFF9E8EFE),
-                                          size: 22,
-                                        ),
+                                        child: const AppBackIcon(),
                                       ),
                                     );
                                   }
@@ -519,7 +545,7 @@ class _AiScreenState extends State<AiScreen> {
                       icon: Icons.copy_outlined,
                       label: 'Copy',
                       onTap: () {
-                        Clipboard.setData(ClipboardData(text: aiText!));
+                        Clipboard.setData(ClipboardData(text: aiText));
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text('Reply copied to clipboard!'),
@@ -634,7 +660,11 @@ class _AiScreenState extends State<AiScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             GestureDetector(
-              onTap: () => Get.offAll(() => const HomeScreen()),
+              onTap: () => Get.offAll(
+                () => widget.isCreator
+                    ? const CreatorHomeScreen()
+                    : const HomeScreen(),
+              ),
               child: _buildNavIcon(
                 'assets/images/home_icon.png',
                 isActive: _selectedTabIndex == 0,
@@ -644,18 +674,18 @@ class _AiScreenState extends State<AiScreen> {
             ),
             GestureDetector(
               onTap: () {
-                if (HomeScreen.isCreatorRole) {
+                if (widget.isCreator) {
                   Get.to(() => const ExploreScreen());
                 } else {
                   Get.to(() => const MyCampaignScreen());
                 }
               },
               child: _buildNavIcon(
-                HomeScreen.isCreatorRole
+                widget.isCreator
                     ? 'assets/images/explore_icon.png'
                     : 'assets/images/create_compaign_icon.png',
                 isActive: _selectedTabIndex == 1,
-                width: HomeScreen.isCreatorRole ? 22 : 26,
+                width: widget.isCreator ? 22 : 26,
                 height: 20,
               ),
             ),
@@ -670,7 +700,11 @@ class _AiScreenState extends State<AiScreen> {
             ),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => Get.to(() => const ChatScreen()),
+              onTap: () => Get.to(
+                () => widget.isCreator
+                    ? const CreatorChatScreen()
+                    : const ChatScreen(),
+              ),
               child: _buildNavIcon(
                 'assets/images/message_icon.png',
                 isActive: _selectedTabIndex == 3,
@@ -776,7 +810,7 @@ class _AiScreenState extends State<AiScreen> {
               const SizedBox(height: 40),
 
               const Text(
-                'Current Chat',
+                'Saved Chats',
                 style: TextStyle(
                   fontFamily: 'Poppins',
                   fontSize: 16,
@@ -789,7 +823,7 @@ class _AiScreenState extends State<AiScreen> {
               Expanded(
                 child: ListView(
                   padding: EdgeInsets.zero,
-                  children: _messages.isEmpty
+                  children: _savedConversations.isEmpty
                       ? const [
                           Padding(
                             padding: EdgeInsets.only(top: 12),
@@ -797,10 +831,17 @@ class _AiScreenState extends State<AiScreen> {
                           ),
                         ]
                       : [
-                          _buildRecentChatItem(
-                            title: _messages.first.userText,
-                            time: '${_messages.length} messages',
-                            onTap: () => Navigator.pop(context),
+                          ..._savedConversations.map(
+                            (conversation) => _buildRecentChatItem(
+                              title: conversation.title,
+                              time: _formatConversationTime(
+                                conversation.updatedAt,
+                              ),
+                              onTap: () {
+                                Navigator.pop(context);
+                                _openConversation(conversation.chatId);
+                              },
+                            ),
                           ),
                         ],
                 ),
@@ -810,6 +851,14 @@ class _AiScreenState extends State<AiScreen> {
         ),
       ),
     );
+  }
+
+  String _formatConversationTime(DateTime updatedAt) {
+    final age = DateTime.now().difference(updatedAt);
+    if (age.inMinutes < 1) return 'Just now';
+    if (age.inHours < 1) return '${age.inMinutes}m ago';
+    if (age.inDays < 1) return '${age.inHours}h ago';
+    return '${age.inDays}d ago';
   }
 
   Widget _buildRecentChatItem({
@@ -884,11 +933,7 @@ class _AiScreenState extends State<AiScreen> {
                     _selectedTabIndex = 2;
                   });
                 },
-                child: const Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: Color(0xFFB18CFF),
-                  size: 22,
-                ),
+                child: const AppBackIcon(),
               ),
               const SizedBox(width: 12),
               const Text(

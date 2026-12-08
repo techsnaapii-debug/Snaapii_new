@@ -6,11 +6,7 @@ class SuggestCampaignCard extends StatelessWidget {
   final VoidCallback? onApply;
   final VoidCallback? onReadMore;
 
-  const SuggestCampaignCard({
-    super.key,
-    this.onApply,
-    this.onReadMore,
-  });
+  const SuggestCampaignCard({super.key, this.onApply, this.onReadMore});
 
   @override
   Widget build(BuildContext context) {
@@ -146,11 +142,11 @@ class SuggestCampaignCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     GestureDetector(
-                      onTap: onReadMore ??
+                      onTap:
+                          onReadMore ??
                           () {
                             Get.to(
                               () => const CampaignDetailsScreen(
-                                brandName: 'Gucci',
                                 category: 'Lifestyle',
                                 imagePath: 'assets/images/bancy.png',
                                 followers: '10K',

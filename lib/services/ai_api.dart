@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'auth_api.dart';
@@ -18,6 +20,39 @@ class AiHistoryMessage {
   bool get isUser => role.toLowerCase() == 'user';
 }
 
+class AiConversationSummary {
+  const AiConversationSummary({
+    required this.chatId,
+    required this.title,
+    required this.updatedAt,
+  });
+
+  final String chatId;
+  final String title;
+  final DateTime updatedAt;
+
+  Map<String, String> toJson() => {
+    'chat_id': chatId,
+    'title': title,
+    'updated_at': updatedAt.toIso8601String(),
+  };
+
+  static AiConversationSummary? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final chatId = value['chat_id']?.toString();
+    final title = value['title']?.toString().trim();
+    final updatedAt = DateTime.tryParse(value['updated_at']?.toString() ?? '');
+    if (chatId == null || chatId.isEmpty || title == null || title.isEmpty) {
+      return null;
+    }
+    return AiConversationSummary(
+      chatId: chatId,
+      title: title,
+      updatedAt: updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+}
+
 class AiApi {
   static const _storage = FlutterSecureStorage();
 
@@ -25,6 +60,12 @@ class AiApi {
     final user = await AuthApi.readUser();
     final userId = user?['user_id']?.toString();
     return userId == null || userId.isEmpty ? null : 'last_ai_chat_$userId';
+  }
+
+  static Future<String?> _chatListKey() async {
+    final user = await AuthApi.readUser();
+    final userId = user?['user_id']?.toString();
+    return userId == null || userId.isEmpty ? null : 'ai_chat_list_$userId';
   }
 
   static Future<AiReply> sendMessage({
@@ -50,8 +91,52 @@ class AiApi {
         'The AI service returned an incomplete response.',
       );
     }
-    await _saveLastChatId(returnedChatId);
+    await _recordConversation(returnedChatId, message);
     return AiReply(chatId: returnedChatId, reply: reply);
+  }
+
+  static Future<List<AiConversationSummary>> savedConversations() async {
+    final key = await _chatListKey();
+    if (key == null) return const [];
+    final raw = await _storage.read(key: key);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final conversations = decoded
+          .map(AiConversationSummary.fromJson)
+          .whereType<AiConversationSummary>()
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return conversations;
+    } on FormatException {
+      await _storage.delete(key: key);
+      return const [];
+    }
+  }
+
+  static Future<void> selectConversation(String chatId) =>
+      _saveLastChatId(chatId);
+
+  static Future<void> _recordConversation(String chatId, String title) async {
+    await _saveLastChatId(chatId);
+    final key = await _chatListKey();
+    if (key == null) return;
+    final existing = await savedConversations();
+    final previous = existing.where((item) => item.chatId == chatId).toList();
+    final summary = AiConversationSummary(
+      chatId: chatId,
+      title: previous.isEmpty ? title.trim() : previous.first.title,
+      updatedAt: DateTime.now(),
+    );
+    final conversations = [
+      summary,
+      ...existing.where((item) => item.chatId != chatId),
+    ];
+    await _storage.write(
+      key: key,
+      value: jsonEncode(conversations.map((item) => item.toJson()).toList()),
+    );
   }
 
   static Future<void> _saveLastChatId(String chatId) async {

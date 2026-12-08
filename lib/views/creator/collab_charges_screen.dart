@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'collab_charges_insight_screen.dart';
 
 class CollabChargesScreen extends StatefulWidget {
@@ -65,11 +66,7 @@ class _CollabChargesScreenState extends State<CollabChargesScreen> {
                     behavior: HitTestBehavior.opaque,
                     child: const Padding(
                       padding: EdgeInsets.all(4.0),
-                      child: Icon(
-                        Icons.arrow_back_ios_new,
-                        color: Color(0xFF6B4EFF),
-                        size: 22,
-                      ),
+                      child: AppBackIcon(),
                     ),
                   ),
                   const SizedBox(width: 8),

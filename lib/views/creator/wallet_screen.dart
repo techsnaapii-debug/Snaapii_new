@@ -1,26 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../services/auth_api.dart';
 import '../../services/wallet_api.dart';
 import '../../widgets/custom_button.dart';
 import 'add_withdrawal_account_screen.dart';
 import 'creator_home_screen.dart';
-import 'kyc_verification_screen.dart';
+import 'withdrawal_flow_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
 
-  static void showWithdrawBottomSheet(
-    BuildContext context, {
-    bool initialKycStep = false,
-  }) {
-    showModalBottomSheet(
+  static Future<bool?> showWithdrawBottomSheet(BuildContext context) {
+    return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (BuildContext bottomSheetContext) {
-        return _WithdrawBottomSheetContent(initialKycStep: initialKycStep);
+        return const _WithdrawBottomSheetContent();
       },
     );
   }
@@ -41,12 +39,18 @@ class _WalletScreenState extends State<WalletScreen> {
 
   Future<void> _loadWallet() async {
     try {
-      final data = await WalletApi.creatorWallet();
+      final results = await Future.wait([
+        WalletApi.creatorWallet(),
+        WalletApi.withdrawalHistory(),
+      ]);
+      final data = results[0] as Map<String, dynamic>;
+      final history = results[1] as List<Map<String, dynamic>>;
       final wallet = data['wallet'];
       if (!mounted) return;
       final clearedBalance = wallet is Map ? wallet['cleared_balance'] : null;
       setState(() {
         _balance = clearedBalance?.toString() ?? '0.00';
+        _withdrawHistory = history;
         _walletError = null;
       });
     } on ApiException catch (error) {
@@ -54,35 +58,7 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 
-  final List<Map<String, dynamic>> _withdrawHistory = [
-    {
-      'title': 'Withdrawal to UPI',
-      'subtitle': 'UPI ID: ritesh@upi',
-      'date': '07 Jul 2026  |  03:45 PM',
-      'amount': '₹ 500.00',
-      'status': 'Pending',
-      'isSuccess': false,
-      'isBank': false,
-    },
-    {
-      'title': 'Withdrawal to UPI',
-      'subtitle': 'UPI ID: ritesh@upi',
-      'date': '07 Jul 2026  |  03:45 PM',
-      'amount': '₹ 500.00',
-      'status': 'Success',
-      'isSuccess': true,
-      'isBank': false,
-    },
-    {
-      'title': 'Withdrawal to Bank',
-      'subtitle': 'A/c No: **** **** 4321',
-      'date': '07 Jul 2026  |  03:45 PM',
-      'amount': '₹ 500.00',
-      'status': 'Success',
-      'isSuccess': true,
-      'isBank': true,
-    },
-  ];
+  List<Map<String, dynamic>> _withdrawHistory = [];
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +97,7 @@ class _WalletScreenState extends State<WalletScreen> {
                             }
                           },
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -218,10 +190,14 @@ class _WalletScreenState extends State<WalletScreen> {
                                     borderRadius: BorderRadius.circular(30),
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(30),
-                                      onTap: () {
-                                        WalletScreen.showWithdrawBottomSheet(
-                                          context,
-                                        );
+                                      onTap: () async {
+                                        final submitted =
+                                            await WalletScreen.showWithdrawBottomSheet(
+                                              context,
+                                            );
+                                        if (submitted == true && mounted) {
+                                          _loadWallet();
+                                        }
                                       },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
@@ -261,6 +237,20 @@ class _WalletScreenState extends State<WalletScreen> {
                                       ),
                                     ),
                                   ),
+                                  TextButton.icon(
+                                    onPressed: () => Get.to(
+                                      () => const AddWithdrawalAccountScreen(),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.account_balance_outlined,
+                                      color: Colors.white,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'Add withdrawal account',
+                                      style: TextStyle(color: Colors.white),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -296,29 +286,42 @@ class _WalletScreenState extends State<WalletScreen> {
                                   width: 1.2,
                                 ),
                               ),
-                              child: Column(
-                                children: List.generate(
-                                  _withdrawHistory.length,
-                                  (index) {
-                                    final item = _withdrawHistory[index];
-                                    final isLast =
-                                        index == _withdrawHistory.length - 1;
-                                    return Column(
-                                      children: [
-                                        _buildHistoryTile(item),
-                                        if (!isLast)
-                                          const Divider(
-                                            height: 1,
-                                            thickness: 1,
-                                            color: Color(0xFFF0F0F0),
-                                            indent: 16,
-                                            endIndent: 16,
-                                          ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
+                              child: _withdrawHistory.isEmpty
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(20),
+                                      child: Text(
+                                        'No withdrawal history available yet.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontFamily: 'Poppins',
+                                          color: Color(0xFF666666),
+                                        ),
+                                      ),
+                                    )
+                                  : Column(
+                                      children: List.generate(
+                                        _withdrawHistory.length,
+                                        (index) {
+                                          final item = _withdrawHistory[index];
+                                          final isLast =
+                                              index ==
+                                              _withdrawHistory.length - 1;
+                                          return Column(
+                                            children: [
+                                              _buildHistoryTile(item),
+                                              if (!isLast)
+                                                const Divider(
+                                                  height: 1,
+                                                  thickness: 1,
+                                                  color: Color(0xFFF0F0F0),
+                                                  indent: 16,
+                                                  endIndent: 16,
+                                                ),
+                                            ],
+                                          );
+                                        },
+                                      ),
+                                    ),
                             ),
                           ),
 
@@ -337,8 +340,30 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Widget _buildHistoryTile(Map<String, dynamic> item) {
-    final bool isSuccess = item['isSuccess'] ?? false;
-    final bool isBank = item['isBank'] ?? false;
+    final rawStatus = (item['status'] ?? '').toString().trim().toLowerCase();
+    final status = rawStatus.isEmpty ? 'pending' : rawStatus;
+    final isSuccess = status == 'success';
+    final isFailed = status == 'failed';
+    final accountType =
+        (item['account_type'] ?? item['payout_account_type'] ?? '').toString();
+    final isBank = accountType.toLowerCase() == 'bank';
+    final statusColor = isSuccess
+        ? const Color(0xFF2E7D32)
+        : isFailed
+        ? const Color(0xFFC62828)
+        : const Color(0xFFE65100);
+    final statusBackground = isSuccess
+        ? const Color(0xFFE8F5E9)
+        : isFailed
+        ? const Color(0xFFFFEBEE)
+        : const Color(0xFFFFF3E0);
+    final statusIcon = isSuccess
+        ? Icons.check_circle
+        : isFailed
+        ? Icons.cancel
+        : Icons.access_time_filled;
+    final amount = item['amount']?.toString() ?? '0';
+    final date = (item['created_at'] ?? item['updated_at'] ?? '').toString();
 
     return Padding(
       padding: const EdgeInsets.all(16.0),
@@ -378,7 +403,7 @@ class _WalletScreenState extends State<WalletScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  item['title'] ?? '',
+                  isBank ? 'Bank withdrawal' : 'UPI withdrawal',
                   style: const TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 15,
@@ -388,7 +413,9 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  item['subtitle'] ?? '',
+                  item['account_holder_name']?.toString() ??
+                      item['upi_id']?.toString() ??
+                      '',
                   style: const TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 12,
@@ -397,7 +424,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  item['date'] ?? '',
+                  date,
                   style: const TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 11,
@@ -412,7 +439,7 @@ class _WalletScreenState extends State<WalletScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                item['amount'] ?? '',
+                '₹$amount',
                 style: const TextStyle(
                   fontFamily: 'Poppins',
                   fontSize: 15,
@@ -427,31 +454,21 @@ class _WalletScreenState extends State<WalletScreen> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: isSuccess
-                      ? const Color(0xFFE8F5E9)
-                      : const Color(0xFFFFF3E0),
+                  color: statusBackground,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      isSuccess ? Icons.check_circle : Icons.access_time_filled,
-                      size: 12,
-                      color: isSuccess
-                          ? const Color(0xFF2E7D32)
-                          : const Color(0xFFE65100),
-                    ),
+                    Icon(statusIcon, size: 12, color: statusColor),
                     const SizedBox(width: 4),
                     Text(
-                      item['status'] ?? '',
+                      '${status[0].toUpperCase()}${status.substring(1)}',
                       style: TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: isSuccess
-                            ? const Color(0xFF2E7D32)
-                            : const Color(0xFFE65100),
+                        color: statusColor,
                       ),
                     ),
                   ],
@@ -466,8 +483,7 @@ class _WalletScreenState extends State<WalletScreen> {
 }
 
 class _WithdrawBottomSheetContent extends StatefulWidget {
-  final bool initialKycStep;
-  const _WithdrawBottomSheetContent({this.initialKycStep = false});
+  const _WithdrawBottomSheetContent();
 
   @override
   State<_WithdrawBottomSheetContent> createState() =>
@@ -476,22 +492,46 @@ class _WithdrawBottomSheetContent extends StatefulWidget {
 
 class __WithdrawBottomSheetContentState
     extends State<_WithdrawBottomSheetContent> {
-  late bool _showKycView;
+  bool _isSubmitting = false;
   final TextEditingController _amountController = TextEditingController(
     text: '5000',
   );
   final List<String> _presetAmounts = ['5000', '1000', '10000', '15000'];
 
   @override
-  void initState() {
-    super.initState();
-    _showKycView = widget.initialKycStep;
-  }
-
-  @override
   void dispose() {
     _amountController.dispose();
     super.dispose();
+  }
+
+  Future<void> _submitWithdrawal() async {
+    if (_isSubmitting) return;
+    final amount = num.tryParse(_amountController.text.trim());
+    if (amount == null || amount < 500) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Minimum withdrawal amount is ₹500.')),
+      );
+      return;
+    }
+    setState(() => _isSubmitting = true);
+    try {
+      final submitted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          settings: const RouteSettings(name: '/withdrawal-selection'),
+          builder: (_) => WithdrawalFlowScreen(amount: amount),
+        ),
+      );
+      if (!mounted) return;
+      if (submitted == true) Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -596,7 +636,7 @@ class __WithdrawBottomSheetContentState
 
               const SizedBox(height: 16),
 
-              if (!_showKycView) ...[
+              ...[
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -664,19 +704,16 @@ class __WithdrawBottomSheetContentState
                 const SizedBox(height: 20),
 
                 CustomButton(
-                  text: 'Proceed to Pay',
+                  text: _isSubmitting ? 'Submitting...' : 'Withdraw',
                   isGradient: true,
                   width: double.infinity,
                   gradientColors: const [Color(0xFFBA8FFF), Color(0xFF6C63FF)],
                   textColor: Colors.white,
-                  onTap: () {
-                    setState(() {
-                      _showKycView = true;
-                    });
-                  },
+                  onTap: _isSubmitting ? () {} : _submitWithdrawal,
                 ),
                 const SizedBox(height: 10),
-              ] else ...[
+              ],
+              /* else ...[
                 const SizedBox(height: 70),
 
                 CustomButton(
@@ -738,7 +775,7 @@ class __WithdrawBottomSheetContentState
                 ),
 
                 const SizedBox(height: 10),
-              ],
+              ],*/
             ],
           ),
         ),

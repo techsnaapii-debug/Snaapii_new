@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../services/auth_api.dart';
 import '../../widgets/custom_button.dart';
 import '../../services/referral_api.dart';
@@ -139,11 +140,7 @@ class _ReferEarnScreenState extends State<ReferEarnScreen> {
                               GestureDetector(
                                 onTap: () => Get.back(),
                                 behavior: HitTestBehavior.opaque,
-                                child: const Icon(
-                                  Icons.arrow_back_ios_new,
-                                  color: Color(0xFF6B4EFF),
-                                  size: 22,
-                                ),
+                                child: const AppBackIcon(),
                               ),
                               const SizedBox(width: 8),
                               const Text(

@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'add_bank_account_screen.dart';
 import 'add_upi_screen.dart';
+import '../../services/auth_api.dart';
+import '../../services/wallet_api.dart';
 
 class AddWithdrawalAccountScreen extends StatefulWidget {
-  const AddWithdrawalAccountScreen({super.key});
+  const AddWithdrawalAccountScreen({
+    super.key,
+    this.returnToWithdrawal = false,
+  });
+  final bool returnToWithdrawal;
 
   @override
   State<AddWithdrawalAccountScreen> createState() =>
@@ -15,6 +22,57 @@ class AddWithdrawalAccountScreen extends StatefulWidget {
 class _AddWithdrawalAccountScreenState
     extends State<AddWithdrawalAccountScreen> {
   String? _selectedMethod;
+  List<Map<String, dynamic>> _accounts = const [];
+  bool _isLoadingAccounts = true;
+  int? _removingAccountId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccounts();
+  }
+
+  Future<void> _loadAccounts() async {
+    try {
+      final accounts = await WalletApi.payoutAccounts();
+      if (mounted) setState(() => _accounts = accounts);
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingAccounts = false);
+    }
+  }
+
+  Future<void> _removeAccount(Map<String, dynamic> account) async {
+    final id = int.tryParse(account['id']?.toString() ?? '');
+    if (id == null || _removingAccountId != null) return;
+    setState(() => _removingAccountId = id);
+    try {
+      await WalletApi.removePayoutAccount(id);
+      if (mounted) {
+        setState(
+          () => _accounts = _accounts
+              .where((item) => item['id'] != account['id'])
+              .toList(),
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Withdrawal account removed.')),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _removingAccountId = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,11 +105,7 @@ class _AddWithdrawalAccountScreenState
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -158,6 +212,25 @@ class _AddWithdrawalAccountScreenState
                             ),
                           ),
 
+                          if (_isLoadingAccounts) ...[
+                            const SizedBox(height: 24),
+                            const CircularProgressIndicator(),
+                          ] else if (_accounts.isNotEmpty) ...[
+                            const SizedBox(height: 28),
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Saved withdrawal accounts',
+                                style: TextStyle(
+                                  fontFamily: 'Poppins',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            ..._accounts.map(_savedAccountCard),
+                          ],
+
                           const SizedBox(height: 40),
                         ],
                       ),
@@ -184,11 +257,12 @@ class _AddWithdrawalAccountScreenState
         setState(() {
           _selectedMethod = id;
         });
-        if (id == 'bank') {
-          Get.to(() => const AddBankAccountScreen());
-        } else if (id == 'upi') {
-          Get.to(() => const AddUpiScreen());
-        }
+        final screen = id == 'bank'
+            ? AddBankAccountScreen(
+                returnToWithdrawal: widget.returnToWithdrawal,
+              )
+            : AddUpiScreen(returnToWithdrawal: widget.returnToWithdrawal);
+        Get.to(() => screen)?.then((_) => _loadAccounts());
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -264,6 +338,98 @@ class _AddWithdrawalAccountScreenState
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _savedAccountCard(Map<String, dynamic> account) {
+    final type = account['account_type']?.toString() ?? '';
+    final isBank = type == 'bank';
+    final id = int.tryParse(account['id']?.toString() ?? '');
+    final verified =
+        account['verification_status']?.toString().toLowerCase() == 'verified';
+    final number = account['bank_account_number']?.toString() ?? '';
+    final lastFour = number.length <= 4
+        ? number
+        : number.substring(number.length - 4);
+    final value = isBank
+        ? 'A/c •••• $lastFour'
+        : account['upi_id']?.toString() ?? 'UPI account';
+    return GestureDetector(
+      onTap: id == null
+          ? null
+          : () async {
+              await WalletApi.selectPayoutAccount(id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Selected for withdrawals.')),
+                );
+              }
+            },
+      child: Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9F7FF),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2DCFF)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isBank
+                  ? Icons.account_balance_outlined
+                  : Icons.account_balance_wallet_outlined,
+              color: const Color(0xFF6B4EFF),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isBank ? 'Bank Account' : 'UPI ID',
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 12,
+                      color: Color(0xFF666666),
+                    ),
+                  ),
+                  Text(
+                    verified ? 'Verified' : 'Verification pending',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 11,
+                      color: verified
+                          ? const Color(0xFF2E7D32)
+                          : const Color(0xFFE65100),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Remove account',
+              onPressed: id == null || _removingAccountId != null
+                  ? null
+                  : () => _removeAccount(account),
+              icon: _removingAccountId == id
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.delete_outline, color: Color(0xFFB3261E)),
             ),
           ],
         ),

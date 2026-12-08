@@ -7,6 +7,7 @@ import 'add_withdrawal_account_screen.dart';
 import 'kyc_verification_screen.dart';
 import 'package:snaapii/widgets/creator_widget/wallet_balance_card.dart';
 import 'package:snaapii/widgets/creator_widget/wallet_note_block.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class WalletKycScreen extends StatefulWidget {
   final String? amount;
@@ -63,11 +64,7 @@ class _WalletKycScreenState extends State<WalletKycScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(

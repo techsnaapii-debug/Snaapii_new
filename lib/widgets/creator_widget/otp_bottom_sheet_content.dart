@@ -3,12 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:snaapii/widgets/custom_button.dart';
 
+import '../../services/auth_api.dart';
+
 class OtpBottomSheetContent extends StatefulWidget {
   final VoidCallback onVerified;
+  final Future<void> Function(String code)? onVerifyCode;
+  final Future<String?> Function()? onResendCode;
+  final String? mobileNumber;
 
   const OtpBottomSheetContent({
     super.key,
     required this.onVerified,
+    this.onVerifyCode,
+    this.onResendCode,
+    this.mobileNumber,
   });
 
   @override
@@ -23,10 +31,14 @@ class _OtpBottomSheetContentState extends State<OtpBottomSheetContent> {
   final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
   int _resendSeconds = 59;
   Timer? _timer;
+  String? _mobileNumber;
+  String? _error;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
+    _mobileNumber = widget.mobileNumber;
     _startTimer();
     for (int i = 0; i < 6; i++) {
       final index = i;
@@ -81,149 +93,198 @@ class _OtpBottomSheetContentState extends State<OtpBottomSheetContent> {
     }
   }
 
+  Future<void> _verify() async {
+    if (_busy) return;
+    final verify = widget.onVerifyCode;
+    if (verify == null) {
+      widget.onVerified();
+      return;
+    }
+    final code = _controllers.map((controller) => controller.text).join();
+    if (code.length != 6) {
+      setState(() => _error = 'Enter the 6-digit code.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await verify(code);
+      if (mounted) widget.onVerified();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_busy || _resendSeconds != 0) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final mobile = await widget.onResendCode?.call();
+      if (!mounted) return;
+      if (mobile != null) _mobileNumber = mobile;
+      for (final controller in _controllers) {
+        controller.clear();
+      }
+      setState(_startTimer);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.only(
-        left: 24.0,
-        right: 24.0,
-        top: 28.0,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24.0,
-      ),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const Text(
-              'OTP Authentication',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1E1A34),
+    return PopScope(
+      canPop: !_busy,
+      child: Container(
+        padding: EdgeInsets.only(
+          left: 24.0,
+          right: 24.0,
+          top: 28.0,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 24.0,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Text(
+                'OTP Authentication',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1E1A34),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Enter OTP sent +919876543211',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: Color(0xFF6B7280),
+              const SizedBox(height: 6),
+              Text(
+                _mobileNumber == null
+                    ? 'Enter the code sent to your registered mobile number.'
+                    : 'Enter the code sent to $_mobileNumber.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                  color: Color(0xFF6B7280),
+                ),
               ),
-            ),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(6, (index) {
-                return Container(
-                  width: 44,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: const Color(0xFF9CA3AF),
-                      width: 1.2,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: TextField(
-                    controller: _controllers[index],
-                    focusNode: _focusNodes[index],
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      LengthLimitingTextInputFormatter(1),
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    style: const TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1E1A34),
-                    ),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      isDense: true,
-                    ),
-                    onChanged: (value) => _onChanged(value, index),
-                  ),
-                );
-              }),
-            ),
-            const SizedBox(height: 24),
-
-            GestureDetector(
-              onTap: _resendSeconds == 0 ? _startTimer : null,
-              child: RichText(
-                text: TextSpan(
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 13,
-                    color: Color(0xFF6B7280),
-                  ),
-                  children: [
-                    const TextSpan(text: 'Resend OTP in '),
-                    TextSpan(
-                      text: '${_resendSeconds}s',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1E1A34),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: List.generate(6, (index) {
+                  return Flexible(
+                    child: Container(
+                      margin: EdgeInsets.only(right: index == 5 ? 0 : 4),
+                      width: 44,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFF9CA3AF),
+                          width: 1.2,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: TextField(
+                        enabled: !_busy,
+                        controller: _controllers[index],
+                        focusNode: _focusNodes[index],
+                        textAlign: TextAlign.center,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          LengthLimitingTextInputFormatter(1),
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        style: const TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1E1A34),
+                        ),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                          isDense: true,
+                        ),
+                        onChanged: (value) => _onChanged(value, index),
+                        onSubmitted: (_) => _verify(),
                       ),
                     ),
-                  ],
-                ),
+                  );
+                }),
               ),
-            ),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            CustomButton(
-              text: 'Verify',
-              isGradient: true,
-              width: double.infinity,
-              fontSize: 16.0,
-              textColor: Colors.white,
-              onTap: widget.onVerified,
-            ),
-            const SizedBox(height: 16),
-
-            Column(
-              children: [
-                const Text(
-                  "By clicking 'Verify', you agree to our",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 11.5,
-                    color: Color(0xFF6B7280),
+              if (_resendSeconds == 0)
+                TextButton(
+                  onPressed: _busy ? null : _resend,
+                  child: const Text('Resend OTP'),
+                )
+              else
+                Text.rich(
+                  TextSpan(
+                    text: 'Resend OTP in ',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF6B7280),
+                    ),
+                    children: [
+                      TextSpan(
+                        text: '${_resendSeconds}s',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1E1A34),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 3),
-                GestureDetector(
-                  onTap: () {},
-                  child: const Text(
-                    'Terms & Conditions and Privacy Policy',
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    error,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF565EFA),
-                      decoration: TextDecoration.underline,
-                      decorationColor: Color(0xFF565EFA),
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
                 ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 24),
+
+              CustomButton(
+                text: _busy ? 'Please wait…' : 'Verify',
+                isGradient: true,
+                width: double.infinity,
+                fontSize: 16.0,
+                textColor: Colors.white,
+                onTap: _verify,
+              ),
+              const SizedBox(height: 16),
+
+              const Text(
+                'By tapping Verify, you accept this collaboration agreement.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: Color(0xFF6B7280)),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -48,11 +48,8 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       unawaited(NotificationService.registerCurrentToken());
       if (!mounted) return;
-      HomeScreen.isCreatorRole = widget.isCreator;
       Get.offAll(
-        () => widget.isCreator
-            ? const CreatorHomeScreen()
-            : const HomeScreen(isCreator: false),
+        () => widget.isCreator ? const CreatorHomeScreen() : const HomeScreen(),
       );
     } on ApiException catch (error) {
       if (mounted) _showMessage(error.message);

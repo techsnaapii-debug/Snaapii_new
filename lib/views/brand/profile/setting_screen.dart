@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../services/auth_api.dart';
-import '../my_campaign/login_screen.dart';
+import '../my_campaign/onboarding_screen.dart';
 import 'about_screen.dart';
 import 'account_screen.dart';
 import 'contact_screen.dart';
@@ -10,7 +11,6 @@ import 'edit_profile_screen.dart';
 import 'feedback_screen.dart';
 import 'help_screen.dart';
 import 'wallet_screen.dart';
-import '../../shared/articles_screen.dart';
 
 class SettingScreen extends StatefulWidget {
   const SettingScreen({super.key});
@@ -38,7 +38,6 @@ class _SettingScreenState extends State<SettingScreen> {
       'hasChevron': false,
     },
     {'title': 'About', 'icon': Icons.info_rounded, 'hasChevron': true},
-    {'title': 'Articles', 'icon': Icons.article_outlined, 'hasChevron': true},
     {'title': 'Feedback', 'icon': Icons.feedback_rounded, 'hasChevron': false},
     {
       'title': 'Contact',
@@ -78,11 +77,7 @@ class _SettingScreenState extends State<SettingScreen> {
                       children: [
                         GestureDetector(
                           onTap: () => Get.back(),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 8),
                         const Text(
@@ -157,8 +152,6 @@ class _SettingScreenState extends State<SettingScreen> {
                                   Get.to(() => const HelpScreen());
                                 } else if (item['title'] == 'About') {
                                   Get.to(() => const AboutScreen());
-                                } else if (item['title'] == 'Articles') {
-                                  Get.to(() => const ArticlesScreen());
                                 } else if (item['title'] == 'Feedback') {
                                   Get.to(() => const FeedbackScreen());
                                 } else if (item['title'] == 'Contact') {
@@ -286,7 +279,7 @@ class _SettingScreenState extends State<SettingScreen> {
                             await AuthApi.logout();
                             if (!dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
-                            Get.offAll(() => const LoginScreen());
+                            Get.offAll(() => const OnboardingScreen());
                           } catch (_) {
                             if (dialogContext.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(

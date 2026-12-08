@@ -7,6 +7,7 @@ class AppNotification {
     required this.body,
     required this.isRead,
     this.createdAt,
+    this.type = '',
   });
 
   final String id;
@@ -14,6 +15,16 @@ class AppNotification {
   final String body;
   final bool isRead;
   final String? createdAt;
+  final String type;
+
+  AppNotification asRead() => AppNotification(
+    id: id,
+    title: title,
+    body: body,
+    isRead: true,
+    createdAt: createdAt,
+    type: type,
+  );
 
   factory AppNotification.fromJson(Map item) {
     final rawRead = item['is_read'] ?? item['read'];
@@ -26,6 +37,9 @@ class AppNotification {
           .toString(),
       isRead: isRead,
       createdAt: item['created_at']?.toString(),
+      type:
+          (item['category'] ?? item['type'] ?? item['notification_type'] ?? '')
+              .toString(),
     );
   }
 }

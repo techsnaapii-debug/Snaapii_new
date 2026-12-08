@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'account_added_screen.dart';
 import '../../services/wallet_api.dart';
 import '../../services/auth_api.dart';
 
 class AddUpiScreen extends StatefulWidget {
-  const AddUpiScreen({super.key});
+  const AddUpiScreen({super.key, this.returnToWithdrawal = false});
+  final bool returnToWithdrawal;
 
   @override
   State<AddUpiScreen> createState() => _AddUpiScreenState();
@@ -26,7 +28,12 @@ class _AddUpiScreenState extends State<AddUpiScreen> {
     try {
       await WalletApi.addUpiAccount(upiId);
       if (mounted)
-        Get.off(() => const AccountAddedScreen(accountType: 'UPI ID'));
+        Get.off(
+          () => AccountAddedScreen(
+            accountType: 'UPI ID',
+            returnToWithdrawal: widget.returnToWithdrawal,
+          ),
+        );
     } on ApiException catch (error) {
       if (mounted) _show(error.message);
     } finally {
@@ -75,11 +82,7 @@ class _AddUpiScreenState extends State<AddUpiScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(

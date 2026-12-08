@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -26,7 +28,14 @@ class _ProfileScreen1State extends State<ProfileScreen1>
   String _name = '';
   String _email = '';
   String _phone = '';
-  bool _instagramConnected = false;
+  StreamSubscription<void>? _instagramChanges;
+  InstagramConnectionStatus? _instagramStatus;
+  int _instagramCheck = 0;
+  bool _instagramCheckFailed = false;
+
+  bool get _instagramConnected => _instagramStatus?.connected == true;
+  bool get _checkingInstagram =>
+      _instagramStatus == null && !_instagramCheckFailed;
   Map<String, dynamic> _instagramProfile = const {};
   bool _openingMetaLogin = false;
 
@@ -34,46 +43,89 @@ class _ProfileScreen1State extends State<ProfileScreen1>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _instagramChanges = InstagramApi.connectionChanges.listen((_) {
+      unawaited(_loadInstagramConnection());
+    });
     _loadProfile();
     _loadInstagramConnection();
   }
 
   @override
   void dispose() {
+    _instagramChanges?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_openingMetaLogin) {
+    if (state == AppLifecycleState.resumed) {
       _loadInstagramConnection();
     }
   }
 
   Future<void> _loadInstagramConnection() async {
+    if (!mounted) return;
+    final check = ++_instagramCheck;
+    if (_instagramCheckFailed) setState(() => _instagramCheckFailed = false);
     try {
       final status = await InstagramApi.connectionStatus();
-      Map<String, dynamic> profile = const {};
-      if (status.connected) {
-        try {
-          final instagram = await HomeApi.creatorInstagramProfile();
-          profile = Map<String, dynamic>.from(
-            instagram['profile'] as Map? ?? const {},
-          );
-        } on ApiException {
-          // Keep the confirmed connection state even if data is still syncing.
+      if (!mounted || check != _instagramCheck) return;
+      setState(() {
+        if (!status.connected ||
+            _instagramStatus?.username != status.username) {
+          _instagramProfile = const {};
         }
+        _instagramStatus = status;
+      });
+      if (!status.connected) return;
+    } on ApiException {
+      if (!mounted || check != _instagramCheck) return;
+      setState(() {
+        _instagramStatus = null;
+        _instagramCheckFailed = true;
+        _instagramProfile = const {};
+      });
+      return;
+    }
+    try {
+      final instagram = await HomeApi.creatorInstagramProfile();
+      final profile = instagram['profile'];
+      if (mounted && check == _instagramCheck && profile is Map) {
+        setState(() => _instagramProfile = Map<String, dynamic>.from(profile));
       }
-      if (mounted) {
+    } on ApiException catch (error) {
+      // Profile-full returns 400 when the user's Instagram link is unavailable.
+      if (error.statusCode == 400 && mounted && check == _instagramCheck) {
         setState(() {
-          _instagramConnected = status.connected;
-          _instagramProfile = profile;
+          _instagramStatus = const InstagramConnectionStatus(
+            connected: false,
+            reconnectRequired: true,
+          );
+          _instagramProfile = const {};
         });
       }
-    } on ApiException {
-      // Keep the connect action available if the status request fails.
     }
+  }
+
+  String get _instagramLabel {
+    if (_openingMetaLogin) return 'Opening Meta...';
+    if (_checkingInstagram) return 'Checking Instagram...';
+    if (_instagramCheckFailed) return 'Retry Instagram status';
+    if (_instagramStatus?.reconnectRequired == true) {
+      return 'Reconnect Instagram';
+    }
+    if (_instagramStatus?.connected == true) return 'Instagram Connected';
+    return 'Connect Instagram';
+  }
+
+  VoidCallback? get _instagramAction {
+    if (_openingMetaLogin ||
+        _checkingInstagram ||
+        _instagramStatus?.connected == true) {
+      return null;
+    }
+    return _instagramCheckFailed ? _loadInstagramConnection : _connectInstagram;
   }
 
   Future<void> _connectInstagram() async {
@@ -604,14 +656,10 @@ class _ProfileScreen1State extends State<ProfileScreen1>
 
         Center(
           child: CustomButton(
-            text: _instagramConnected
-                ? 'Instagram Connected'
-                : _openingMetaLogin
-                ? 'Opening Meta...'
-                : 'Connect Instagram',
+            text: _instagramLabel,
             isGradient: true,
             width: 270,
-            onTap: _openingMetaLogin ? () {} : _connectInstagram,
+            onTap: _instagramAction ?? () {},
           ),
         ),
         if (_instagramConnected) ...[
@@ -638,7 +686,10 @@ class _ProfileScreen1State extends State<ProfileScreen1>
   }
 
   Widget _linkedInstagramAccount() {
-    final username = _instagramProfile['username']?.toString().trim();
+    final username =
+        (_instagramProfile['username'] ?? _instagramStatus?.username)
+            ?.toString()
+            .trim();
     final accountType = _instagramProfile['account_type']?.toString().trim();
     final imageUrl = HomeApi.mediaUrl(_instagramProfile['profile_picture_url']);
     final hasProfile = username != null && username.isNotEmpty;
@@ -653,15 +704,19 @@ class _ProfileScreen1State extends State<ProfileScreen1>
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: const Color(0xFF9E8EFE),
-            backgroundImage: imageUrl == null ? null : NetworkImage(imageUrl),
-            child: imageUrl == null
-                ? const Icon(Icons.person, color: Colors.white)
-                : null,
-          ),
-          const SizedBox(width: 12),
+          if (imageUrl != null) ...[
+            ClipOval(
+              child: Image.network(
+                imageUrl,
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                headers: HomeApi.instagramImageHeaders,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

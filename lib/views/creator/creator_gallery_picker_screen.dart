@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:snaapii/widgets/creator_widget/gallery_media_item.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class CreatorGalleryPickerScreen extends StatefulWidget {
   const CreatorGalleryPickerScreen({super.key});
@@ -108,11 +109,7 @@ class _CreatorGalleryPickerScreenState
                       behavior: HitTestBehavior.opaque,
                       child: const Padding(
                         padding: EdgeInsets.all(6.0),
-                        child: Icon(
-                          Icons.arrow_back_ios_new,
-                          color: Color(0xFF8655FE),
-                          size: 20,
-                        ),
+                        child: AppBackIcon(),
                       ),
                     ),
                     GestureDetector(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'media_kit_template_screen.dart';
 
 class MediaKitAnalysisScreen extends StatefulWidget {
@@ -139,11 +140,7 @@ class _MediaKitAnalysisScreenState extends State<MediaKitAnalysisScreen>
                           vertical: 4.0,
                           horizontal: 2.0,
                         ),
-                        child: Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          color: Color(0xFF6B4EFF),
-                          size: 20,
-                        ),
+                        child: AppBackIcon(),
                       ),
                     ),
                     const SizedBox(width: 10),

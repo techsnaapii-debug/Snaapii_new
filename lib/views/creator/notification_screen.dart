@@ -1,35 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
-class NotificationModel {
-  final String id;
-  final String title;
-  final String description;
-  final String time;
-  final String category; // 'campaign', 'payment', 'update', etc.
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBgColor;
-  final bool isUnread;
-  final String dateSection; // 'Today', 'Yesterday', etc.
-
-  const NotificationModel({
-    required this.id,
-    required this.title,
-    required this.description,
-    required this.time,
-    required this.category,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBgColor,
-    this.isUnread = true,
-    required this.dateSection,
-  });
-}
+import '../../services/notification_api.dart';
 
 class NotificationScreen extends StatefulWidget {
-  final List<NotificationModel>? initialNotifications;
+  const NotificationScreen({
+    super.key,
+    required this.notifications,
+    required this.loading,
+    required this.error,
+    required this.markingAll,
+    required this.onRefresh,
+    required this.onMarkAllRead,
+    required this.onMarkRead,
+  });
 
-  const NotificationScreen({super.key, this.initialNotifications});
+  final List<AppNotification> notifications;
+  final bool loading;
+  final String? error;
+  final bool markingAll;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onMarkAllRead;
+  final ValueChanged<AppNotification> onMarkRead;
 
   @override
   State<NotificationScreen> createState() => _NotificationScreenState();
@@ -38,7 +30,6 @@ class NotificationScreen extends StatefulWidget {
 class _NotificationScreenState extends State<NotificationScreen> {
   final TextEditingController _searchController = TextEditingController();
   int _selectedFilterIndex = 0;
-  List<NotificationModel> _notifications = [];
 
   final List<String> _filters = [
     'All',
@@ -49,70 +40,48 @@ class _NotificationScreenState extends State<NotificationScreen> {
   ];
 
   @override
-  void initState() {
-    super.initState();
-    // Default is empty to display the exact empty state from the first image
-    _notifications = widget.initialNotifications != null
-        ? List.from(widget.initialNotifications!)
-        : [];
-  }
-
-  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
   }
 
-  int _getCountForFilter(String filter) {
-    if (filter == 'All') {
-      return _notifications.length;
-    } else if (filter == 'Unread') {
-      return _notifications.where((n) => n.isUnread).length;
-    } else {
-      return _notifications
-          .where((n) => n.category.toLowerCase() == filter.toLowerCase())
-          .length;
+  String _category(AppNotification item) {
+    final type = item.type.trim().toLowerCase();
+    switch (type) {
+      case 'payment':
+        return 'Payment';
+      case 'campaign':
+        return 'Campaign';
+      case 'update':
+        return 'Update';
     }
+    final categoryText = '$type ${item.title.toLowerCase()}';
+    if (RegExp(
+      r'payment|payout|withdrawal|wallet|refund',
+    ).hasMatch(categoryText)) {
+      return 'Payment';
+    }
+    if (RegExp(r'campaign|application|collab').hasMatch(categoryText)) {
+      return 'Campaign';
+    }
+    return 'Update';
   }
 
-  List<NotificationModel> get _filteredNotifications {
+  bool _matchesFilter(AppNotification item, String filter) => switch (filter) {
+    'All' => true,
+    'Unread' => !item.isRead,
+    _ => _category(item) == filter,
+  };
+
+  List<AppNotification> get _filteredNotifications {
     final query = _searchController.text.trim().toLowerCase();
     final filter = _filters[_selectedFilterIndex];
-
-    return _notifications.where((n) {
-      final matchesFilter = () {
-        if (filter == 'All') return true;
-        if (filter == 'Unread') return n.isUnread;
-        return n.category.toLowerCase() == filter.toLowerCase();
-      }();
-
-      final matchesQuery =
-          query.isEmpty ||
-          n.title.toLowerCase().contains(query) ||
-          n.description.toLowerCase().contains(query);
-
-      return matchesFilter && matchesQuery;
+    return widget.notifications.where((item) {
+      return _matchesFilter(item, filter) &&
+          (query.isEmpty ||
+              item.title.toLowerCase().contains(query) ||
+              item.body.toLowerCase().contains(query));
     }).toList();
-  }
-
-  void _markAllAsRead() {
-    if (_notifications.isEmpty) return;
-    setState(() {
-      _notifications = _notifications.map((n) {
-        return NotificationModel(
-          id: n.id,
-          title: n.title,
-          description: n.description,
-          time: n.time,
-          category: n.category,
-          icon: n.icon,
-          iconColor: n.iconColor,
-          iconBgColor: n.iconBgColor,
-          isUnread: false,
-          dateSection: n.dateSection,
-        );
-      }).toList();
-    });
   }
 
   @override
@@ -123,14 +92,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
+        foregroundColor: AppBackIcon.purple,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 20,
-            color: Color(0xFF1E293B),
-          ),
+          icon: const AppBackIcon(),
           onPressed: () => Navigator.of(context).pop(),
         ),
         centerTitle: true,
@@ -140,7 +106,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
             fontFamily: 'Poppins',
             fontSize: 18,
             fontWeight: FontWeight.w600,
-            color: Color(0xFF1E293B),
           ),
         ),
       ),
@@ -198,7 +163,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 itemBuilder: (context, index) {
                   final filter = _filters[index];
                   final isSelected = index == _selectedFilterIndex;
-                  final count = _getCountForFilter(filter);
+                  final count = widget.notifications
+                      .where((item) => _matchesFilter(item, filter))
+                      .length;
 
                   return GestureDetector(
                     onTap: () {
@@ -269,10 +236,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: GestureDetector(
-                  onTap: _markAllAsRead,
-                  child: const Text(
-                    'Mark all as read',
-                    style: TextStyle(
+                  onTap:
+                      widget.markingAll ||
+                          widget.notifications.every((item) => item.isRead)
+                      ? null
+                      : widget.onMarkAllRead,
+                  child: Text(
+                    widget.markingAll ? 'Saving…' : 'Mark all as read',
+                    style: const TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 12.5,
                       fontWeight: FontWeight.w500,
@@ -283,11 +254,30 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
             ),
 
-            // Body: Empty State (First image) or List (Second image)
             Expanded(
-              child: filteredList.isEmpty
-                  ? _buildEmptyState()
-                  : _buildNotificationList(filteredList),
+              child: widget.loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : RefreshIndicator(
+                      onRefresh: widget.onRefresh,
+                      child: widget.error != null
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(24),
+                              children: [
+                                Text(
+                                  widget.error!,
+                                  textAlign: TextAlign.center,
+                                ),
+                                TextButton(
+                                  onPressed: widget.onRefresh,
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            )
+                          : filteredList.isEmpty
+                          ? _buildEmptyState()
+                          : _buildNotificationList(filteredList),
+                    ),
             ),
           ],
         ),
@@ -299,6 +289,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Widget _buildEmptyState() {
     return Center(
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -328,10 +319,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
               },
             ),
             const SizedBox(height: 22),
-            const Text(
-              'No Notifications Yet',
+            Text(
+              widget.notifications.isEmpty
+                  ? 'No Notifications Yet'
+                  : 'No Matching Notifications',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
@@ -339,34 +332,48 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                "You'll see all important updates here,\nlike campaigns, messages, payments\nand more.",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w400,
-                  color: Colors.black,
-                  height: 1.45,
+            if (widget.notifications.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  "You'll see all important updates here,\nlike campaigns, messages, payments\nand more.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w400,
+                    color: Colors.black,
+                    height: 1.45,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  // Second image: Notification list grouped by date section
-  Widget _buildNotificationList(List<NotificationModel> list) {
-    final Map<String, List<NotificationModel>> grouped = {};
+  Widget _buildNotificationList(List<AppNotification> list) {
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final localizations = MaterialLocalizations.of(context);
+    final grouped = <String, List<AppNotification>>{};
     for (final item in list) {
-      grouped.putIfAbsent(item.dateSection, () => []).add(item);
+      final date = DateTime.tryParse(item.createdAt ?? '')?.toLocal();
+      final day = date == null ? null : DateUtils.dateOnly(date);
+      final section = day == today
+          ? 'Today'
+          : day == yesterday
+          ? 'Yesterday'
+          : day != null
+          ? localizations.formatShortDate(day)
+          : 'Earlier';
+      grouped.putIfAbsent(section, () => []).add(item);
     }
 
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       itemCount: grouped.length,
       itemBuilder: (context, index) {
@@ -395,85 +402,112 @@ class _NotificationScreenState extends State<NotificationScreen> {
     );
   }
 
-  Widget _buildNotificationCard(NotificationModel item) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Circular Icon Container
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: item.iconBgColor,
-              shape: BoxShape.circle,
+  Widget _buildNotificationCard(AppNotification item) {
+    final (icon, iconColor, iconBackground) = switch (_category(item)) {
+      'Campaign' => (
+        Icons.campaign_outlined,
+        const Color(0xFF384CF0),
+        const Color(0xFFE9EDFF),
+      ),
+      'Payment' => (
+        Icons.account_balance_wallet_outlined,
+        const Color(0xFF15815B),
+        const Color(0xFFE1F5EB),
+      ),
+      _ => (
+        Icons.notifications_none_rounded,
+        const Color(0xFF7653D8),
+        const Color(0xFFF0EAFF),
+      ),
+    };
+    final date = DateTime.tryParse(item.createdAt ?? '')?.toLocal();
+    final time = date == null
+        ? ''
+        : MaterialLocalizations.of(context).formatTimeOfDay(
+            TimeOfDay.fromDateTime(date),
+            alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+          );
+    return InkWell(
+      onTap: item.isRead || item.id.isEmpty
+          ? null
+          : () => widget.onMarkRead(item),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Circular Icon Container
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: iconBackground,
+                shape: BoxShape.circle,
+              ),
+              child: Center(child: Icon(icon, color: iconColor, size: 22)),
             ),
-            child: Center(
-              child: Icon(item.icon, color: item.iconColor, size: 22),
-            ),
-          ),
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
 
-          // Title & Description
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            // Title & Description
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F172A),
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    item.body,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: Color(0xFF64748B),
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+
+            // Time & Blue unread dot
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  item.title,
+                  time,
                   style: const TextStyle(
                     fontFamily: 'Poppins',
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  item.description,
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w400,
-                    color: Color(0xFF64748B),
-                    height: 1.35,
+                    color: Color(0xFF94A3B8),
                   ),
                 ),
+                const SizedBox(height: 6),
+                if (!item.isRead)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF384CF0),
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                else
+                  const SizedBox(height: 8),
               ],
             ),
-          ),
-          const SizedBox(width: 10),
-
-          // Time & Blue unread dot
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                item.time,
-                style: const TextStyle(
-                  fontFamily: 'Poppins',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w400,
-                  color: Color(0xFF94A3B8),
-                ),
-              ),
-              const SizedBox(height: 6),
-              if (item.isUnread)
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF384CF0),
-                    shape: BoxShape.circle,
-                  ),
-                )
-              else
-                const SizedBox(height: 8),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

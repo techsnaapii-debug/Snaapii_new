@@ -9,10 +9,7 @@ import 'package:snaapii/views/creator/explore_screen.dart';
 class CreatorBottomNavBar extends StatelessWidget {
   final int selectedTabIndex;
 
-  const CreatorBottomNavBar({
-    super.key,
-    required this.selectedTabIndex,
-  });
+  const CreatorBottomNavBar({super.key, required this.selectedTabIndex});
 
   void _onTabSelected(int index) {
     if (index == selectedTabIndex) return;
@@ -24,7 +21,7 @@ class CreatorBottomNavBar extends StatelessWidget {
         Get.to(() => const ExploreScreen());
         break;
       case 2:
-        Get.to(() => const AiScreen());
+        Get.to(() => const AiScreen(isCreator: true));
         break;
       case 3:
         Get.to(() => const CreatorChatScreen());

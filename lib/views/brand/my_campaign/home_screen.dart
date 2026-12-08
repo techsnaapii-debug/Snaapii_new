@@ -12,26 +12,24 @@ import 'video_player_screen.dart';
 import '../ai/ai_screen.dart';
 import '../chat/chat_screen.dart';
 import '../profile/wallet_screen.dart';
-import '../../creator/explore_screen.dart';
-import '../../creator/creator_home_screen.dart';
-import '../../creator/creator_chat_screen.dart';
 import '../../creator/smart_auto_dm_screen.dart';
-import '../../creator/refer_earn_screen.dart';
+import '../account_recovery/account_recovery_screen.dart';
 import '../../shared/notifications_screen.dart';
+import '../../shared/articles_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  final bool? isCreator;
-  static bool isCreatorRole = false;
-
-  const HomeScreen({super.key, this.isCreator});
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final _brandInsightsKey = GlobalKey();
   int _selectedTabIndex = 0;
   List<Map<String, dynamic>> _banners = [];
+  bool _bannersLoading = false;
+  String? _bannersError;
   List<Map<String, dynamic>> _videos = [];
   String? _homeError;
   String _search = '';
@@ -40,38 +38,53 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.isCreator != null) {
-      HomeScreen.isCreatorRole = widget.isCreator!;
-    }
-
-    if (!HomeScreen.isCreatorRole) _loadHome();
+    _loadHome();
   }
 
   Future<void> _loadHome() async {
+    final bannerRequest = _loadBanners();
+    final unreadRequest = _refreshUnreadCount();
     try {
-      final results = await Future.wait([
-        HomeApi.banners(),
-        HomeApi.videos('brand'),
-        NotificationApi.unreadCount(),
-      ]);
+      final videos = await HomeApi.videos('brand');
       if (!mounted) return;
       setState(() {
-        _banners = results[0] as List<Map<String, dynamic>>;
-        _videos = results[1] as List<Map<String, dynamic>>;
-        _unreadNotifications = results[2] as int;
+        _videos = videos;
         _homeError = null;
       });
     } catch (error) {
       if (mounted) setState(() => _homeError = error.toString());
+    } finally {
+      await Future.wait([bannerRequest, unreadRequest]);
+    }
+  }
+
+  Future<void> _loadBanners() async {
+    if (_bannersLoading) return;
+    setState(() {
+      _bannersLoading = true;
+      _bannersError = null;
+    });
+    try {
+      final banners = await HomeApi.banners();
+      if (mounted) setState(() => _banners = banners);
+    } catch (_) {
+      if (mounted) setState(() => _bannersError = 'Could not load banners.');
+    } finally {
+      if (mounted) setState(() => _bannersLoading = false);
+    }
+  }
+
+  Future<void> _refreshUnreadCount() async {
+    try {
+      final count = await NotificationApi.unreadCount();
+      if (mounted) setState(() => _unreadNotifications = count);
+    } catch (_) {
+      // Keep the last unread count when the request fails.
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (HomeScreen.isCreatorRole) {
-      return const CreatorHomeScreen();
-    }
-
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -116,10 +129,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(height: 16),
 
                             _buildBannerSlider(),
-
-                            const SizedBox(height: 6),
-
-                            _buildDotIndicators(),
 
                             const SizedBox(height: 12),
 
@@ -235,7 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.notifications_none_outlined,
         onTap: () async {
           await Get.to(() => const NotificationsScreen());
-          if (mounted) _loadHome();
+          if (mounted) await _refreshUnreadCount();
         },
       ),
       if (_unreadNotifications > 0)
@@ -302,118 +311,65 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildBannerSlider() => HomeBanners(banners: _banners);
+  Widget _buildBannerSlider() => HomeBanners(
+    banners: _banners,
+    isLoading: _bannersLoading,
+    errorMessage: _bannersError,
+    onRetry: _loadBanners,
+  );
 
-  Widget _buildDotIndicators() => const SizedBox.shrink();
-
-  Widget _buildActionCategories() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildActionItem(
-            'assets/images/ai_icon.png',
-            'AI',
-            onTap: () {
-              Get.to(() => const AiScreen());
-            },
-          ),
-          _buildActionItem(
-            HomeScreen.isCreatorRole
-                ? 'assets/images/smart_dm_icon.png'
-                : 'assets/images/create_compaign_icon.png',
-            HomeScreen.isCreatorRole ? 'Smart Auto DM' : 'Create Campaign',
-            onTap: () async {
-              if (!HomeScreen.isCreatorRole) {
-                if (await InstagramAccessGate.requireConnection(
-                  'Create Campaign',
-                )) {
-                  Get.to(() => const BasicDetailsScreen());
-                }
-              } else {
-                if (await InstagramAccessGate.requireConnection(
-                  'Smart Auto DM',
-                )) {
-                  Get.to(() => const SmartAutoDmScreen());
-                }
-              }
-            },
-          ),
-          _buildActionItem(
-            HomeScreen.isCreatorRole
-                ? 'assets/images/invite_earn_icon.png'
-                : 'assets/images/smart_dm_icon.png',
-            HomeScreen.isCreatorRole ? 'Invite & Earn' : 'Smart Auto DM',
-            customPadding: HomeScreen.isCreatorRole
-                ? const EdgeInsets.all(24)
-                : null,
-            onTap: () async {
-              if (HomeScreen.isCreatorRole) {
-                Get.to(() => const ReferEarnScreen());
-              } else {
-                if (await InstagramAccessGate.requireConnection(
-                  'Smart Auto DM',
-                )) {
-                  Get.to(() => const SmartAutoDmScreen());
-                }
-              }
-            },
-          ),
-        ],
+  Widget _buildActionCategories() => HomeShortcuts(
+    children: [
+      HomeShortcut(
+        'ai_icon.png',
+        'AI',
+        onTap: () => Get.to(() => const AiScreen()),
       ),
-    );
-  }
-
-  Widget _buildActionItem(
-    String iconPath,
-    String label, {
-    VoidCallback? onTap,
-    EdgeInsetsGeometry? customPadding,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        children: [
-          Container(
-            width: 95,
-            height: 95,
-            padding: customPadding ?? const EdgeInsets.all(36),
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              image: DecorationImage(
-                image: AssetImage('assets/images/ai_bg.png'),
-                fit: BoxFit.cover,
-              ),
-            ),
-            child: Center(
-              child: Transform.translate(
-                offset: const Offset(0, -5),
-                child: Image.asset(iconPath, fit: BoxFit.contain),
-              ),
-            ),
-          ),
-          Transform.translate(
-            offset: const Offset(0, -16),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.black,
-                height: 1.0,
-              ),
-            ),
-          ),
-        ],
+      HomeShortcut(
+        'create_compaign_icon.png',
+        'Create Campaign',
+        onTap: () => Get.to(() => const BasicDetailsScreen()),
       ),
-    );
-  }
+      HomeShortcut(
+        'smart_dm_icon.png',
+        'Smart Auto DM',
+        onTap: () async {
+          if (await InstagramAccessGate.requireConnection('Smart Auto DM') &&
+              mounted) {
+            Get.to(() => const SmartAutoDmScreen());
+          }
+        },
+      ),
+      HomeShortcut(
+        'article_icon.png',
+        'Articles',
+        onTap: () => Get.to(() => const ArticlesScreen(audience: 'brand')),
+      ),
+      HomeShortcut(
+        'account_recovery_icon.png',
+        'Account Recovery',
+        onTap: () => Get.to(() => const AccountRecoveryScreen()),
+      ),
+      const HomeShortcut('invoice_generate_icon.png', 'Invoice Generator'),
+      const HomeShortcut('creator_cam_icon.png', 'Creator Cam'),
+      HomeShortcut(
+        'brand_insight_icon.png',
+        'Brand Insight',
+        onTap: () {
+          final section = _brandInsightsKey.currentContext;
+          if (section != null) {
+            Scrollable.ensureVisible(
+              section,
+              duration: const Duration(milliseconds: 280),
+            );
+          }
+        },
+      ),
+    ],
+  );
 
   Widget _buildBrandInsights() => HomeVideos(
+    key: _brandInsightsKey,
     heading: 'Brand Insights',
     videos: _videos
         .where(
@@ -520,19 +476,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () {
-                if (HomeScreen.isCreatorRole) {
-                  Get.to(() => const ExploreScreen());
-                } else {
-                  Get.to(() => const MyCampaignScreen());
-                }
-              },
+              onTap: () => Get.to(() => const MyCampaignScreen()),
               child: _buildNavIcon(
-                HomeScreen.isCreatorRole
-                    ? 'assets/images/explore_icon.png'
-                    : 'assets/images/create_compaign_icon.png',
+                'assets/images/create_compaign_icon.png',
                 isActive: _selectedTabIndex == 1,
-                width: HomeScreen.isCreatorRole ? 22 : 26,
+                width: 26,
                 height: 20,
               ),
             ),
@@ -550,13 +498,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                if (HomeScreen.isCreatorRole) {
-                  Get.to(() => const CreatorChatScreen());
-                } else {
-                  Get.to(() => const ChatScreen());
-                }
-              },
+              onTap: () => Get.to(() => const ChatScreen()),
               child: _buildNavIcon(
                 'assets/images/message_icon.png',
                 isActive: _selectedTabIndex == 3,

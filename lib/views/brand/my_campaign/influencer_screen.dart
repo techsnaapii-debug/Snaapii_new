@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import '../../../widgets/custom_button.dart';
 import '../../../services/campaign_api.dart';
 import '../../../services/auth_api.dart';
@@ -16,6 +17,7 @@ class InfluencerScreen extends StatefulWidget {
 
 class _InfluencerScreenState extends State<InfluencerScreen> {
   final TextEditingController _budgetController = TextEditingController();
+  final TextEditingController _followersController = TextEditingController();
   List<Map<String, dynamic>> _rateCards = const [];
   Map<String, dynamic>? _selectedRateCard;
   bool _loadingRates = true;
@@ -29,6 +31,7 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
   @override
   void dispose() {
     _budgetController.dispose();
+    _followersController.dispose();
     super.dispose();
   }
 
@@ -54,23 +57,34 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
     _reelsCount = draft.reels;
     _storyCount = draft.stories;
     _postCount = draft.posts;
-    if (draft.budgetPerInfluencer > 0)
+    if (draft.minimumFollowers > 0) {
+      _followersController.text = draft.minimumFollowers.toString();
+    }
+    if (draft.budgetPerInfluencer > 0) {
       _budgetController.text = draft.budgetPerInfluencer.toString();
+    }
     _loadRateCard();
   }
 
   Future<void> _loadRateCard() async {
+    setState(() {
+      _loadingRates = true;
+      _rateError = null;
+    });
     try {
       final cards = await CampaignApi.rateCard();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _rateCards = cards;
+          _selectedRateCard = null;
           for (final card in cards) {
             if (card['minimum_followers'].toString() ==
-                CampaignDraft.current.minimumFollowers.toString())
+                _followersController.text.trim()) {
               _selectedRateCard = card;
+            }
           }
         });
+      }
     } on ApiException catch (error) {
       if (mounted) setState(() => _rateError = error.message);
     } finally {
@@ -78,25 +92,47 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
     }
   }
 
-  void _continueToTargeting() {
+  Future<void> _continueToTargeting() async {
     FocusScope.of(context).unfocus();
     final budget = num.tryParse(_budgetController.text.trim()) ?? 0;
     final hasDeliverable = _reelsCount + _storyCount + _postCount > 0;
     String? message;
     if (_selectedRateCard == null) {
-      message = 'Select a minimum follower slab first.';
+      message = _loadingRates
+          ? 'Please wait for campaign rates to load.'
+          : 'Enter an available minimum follower count: ${_rateCards.map((card) => card['minimum_followers']).join(', ')}.';
     } else if (_numberOfInfluencers <= 0) {
       message = 'Choose at least one creator.';
     } else if (!hasDeliverable) {
       message = 'Choose at least one deliverable.';
-    } else if (budget < _minimumRecommendedBudget) {
-      message =
-          'Budget is too low. Minimum recommended budget is ₹ $_minimumRecommendedBudget.';
+    } else if (budget <= 0) {
+      message = 'Enter a budget per influencer.';
     }
     if (message != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    if (budget < _minimumRecommendedBudget) {
+      final minimum = _minimumRecommendedBudget % 1 == 0
+          ? _minimumRecommendedBudget.toStringAsFixed(0)
+          : _minimumRecommendedBudget.toStringAsFixed(2);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Budget Below Minimum'),
+          content: Text(
+            'The minimum recommended budget for this campaign is ₹$minimum per influencer.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
       return;
     }
     final draft = CampaignDraft.current;
@@ -143,11 +179,7 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
                               children: [
                                 GestureDetector(
                                   onTap: () => Get.back(),
-                                  child: const Icon(
-                                    Icons.arrow_back_ios_new,
-                                    color: Color(0xFF6B4EFF),
-                                    size: 22,
-                                  ),
+                                  child: const AppBackIcon(),
                                 ),
                                 const SizedBox(width: 8),
                                 const Text(
@@ -245,17 +277,6 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
                               const SizedBox(height: 8),
 
                               Text(
-                                'Minimum recommended budget: ₹ $_minimumRecommendedBudget per influencer',
-                                style: const TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF6B4EFF),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-
-                              Text(
                                 'Total Budget: ₹ $_totalBudget',
                                 style: const TextStyle(
                                   fontFamily: 'Poppins',
@@ -314,21 +335,25 @@ class _InfluencerScreenState extends State<InfluencerScreen> {
               ),
             ),
           )
-        : DropdownButtonHideUnderline(
-            child: DropdownButton<Map<String, dynamic>>(
-              isExpanded: true,
-              hint: const Text('Select minimum followers'),
-              value: _selectedRateCard,
-              items: _rateCards
-                  .map(
-                    (rate) => DropdownMenuItem(
-                      value: rate,
-                      child: Text('${rate['minimum_followers']} followers'),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (rate) => setState(() => _selectedRateCard = rate),
+        : TextField(
+            controller: _followersController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              hintText: 'Enter minimum followers',
+              border: InputBorder.none,
             ),
+            onChanged: (value) => setState(() {
+              _selectedRateCard = null;
+              final followers = int.tryParse(value);
+              for (final card in _rateCards) {
+                if (int.tryParse(card['minimum_followers'].toString()) ==
+                    followers) {
+                  _selectedRateCard = card;
+                  break;
+                }
+              }
+            }),
           ),
   );
 

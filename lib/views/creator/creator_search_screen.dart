@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import '../../services/auth_api.dart';
+import '../../services/home_api.dart';
+import '../../services/search_api.dart';
 import 'campaign_details_screen.dart';
 
 class CreatorSearchScreen extends StatefulWidget {
@@ -14,67 +19,155 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
   int _selectedCategoryIndex = 0;
 
-  final List<String> _categories = [
-    'High Budget',
-    'Lifestyle',
-    'Tech',
-  ];
+  static const _categories = ['High Budget', 'Lifestyle', 'Tech'];
+  Timer? _debounce;
+  int _requestId = 0;
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>>? _availableCampaigns;
+  List<Map<String, dynamic>> _campaigns = [];
+  List<Map<String, dynamic>> _brands = [];
 
-  final List<Map<String, dynamic>> _campaigns = [
-    {
-      'brandName': 'Nike',
-      'logoPath': 'assets/images/bancy.png',
-      'isBlackLogo': true,
-      'type': 'Reel',
-      'amount': '₹ 2000',
-      'daysLeft': '3 Days left',
-      'appliedCount': 12,
-      'totalApplied': 100,
-      'category': 'High Budget',
-    },
-    {
-      'brandName': 'Puma',
-      'logoPath': 'assets/images/bancy.png',
-      'isBlackLogo': false,
-      'type': 'Reel',
-      'amount': '₹ 3500',
-      'daysLeft': '5 Days left',
-      'appliedCount': 45,
-      'totalApplied': 100,
-      'category': 'Lifestyle',
-    },
-    {
-      'brandName': 'Apple',
-      'logoPath': 'assets/images/bancy.png',
-      'isBlackLogo': false,
-      'type': 'Story',
-      'amount': '₹ 5000',
-      'daysLeft': '2 Days left',
-      'appliedCount': 88,
-      'totalApplied': 100,
-      'category': 'Tech',
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadResults('', _requestId);
+  }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  void _search(String value, {bool immediately = false}) {
+    _debounce?.cancel();
+    final requestId = ++_requestId;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final query = value.trim();
+    if (immediately || query.isEmpty) {
+      _loadResults(query, requestId);
+    } else {
+      _debounce = Timer(
+        const Duration(milliseconds: 350),
+        () => _loadResults(query, requestId),
+      );
+    }
+  }
+
+  Future<void> _loadResults(String query, int requestId) async {
+    try {
+      final results = query.isEmpty
+          ? [
+              _availableCampaigns ?? await HomeApi.creatorCampaigns(),
+              <Map<String, dynamic>>[],
+            ]
+          : await Future.wait([
+              SearchApi.campaigns(query),
+              SearchApi.brands(query),
+            ]);
+      if (!mounted || requestId != _requestId) return;
+      if (query.isEmpty) _availableCampaigns = results[0];
+      final availableById = {
+        for (final campaign in _availableCampaigns ?? [])
+          _campaignId(campaign): campaign,
+      }..remove(null);
+      final campaigns = results[0]
+          .where((campaign) {
+            final status = campaign['status']?.toString().trim().toLowerCase();
+            return status == null ||
+                status == 'approved' ||
+                status == 'published';
+          })
+          .map((campaign) {
+            return <String, dynamic>{
+              ...?availableById[_campaignId(campaign)],
+              for (final entry in campaign.entries)
+                if (entry.value != null) entry.key: entry.value,
+            };
+          })
+          .toList();
+      for (final campaign
+          in _availableCampaigns ?? const <Map<String, dynamic>>[]) {
+        if (!results[1].any((brand) => _matchesBrand(campaign, brand))) {
+          continue;
+        }
+        final id = _campaignId(campaign);
+        if (id != null && !campaigns.any((item) => _campaignId(item) == id)) {
+          campaigns.add(campaign);
+        }
+      }
+      setState(() {
+        _campaigns = campaigns;
+        _brands = results[1];
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _error = error is ApiException
+            ? error.message
+            : 'Could not load search results.';
+        _loading = false;
+      });
+    }
+  }
+
+  String? _campaignId(Map<String, dynamic> campaign) =>
+      (campaign['campaign_id'] ?? campaign['id'])?.toString();
+
+  String? _brandName(Map<String, dynamic> brand) =>
+      (brand['brand_name'] ??
+              brand['company_name'] ??
+              brand['name'] ??
+              brand['first_name'])
+          ?.toString();
+
+  bool _matchesBrand(
+    Map<String, dynamic> campaign,
+    Map<String, dynamic> brand,
+  ) {
+    final owner = (campaign['brand_user_id'] ?? campaign['user_id'])
+        ?.toString();
+    final brandId =
+        (brand['brand_user_id'] ?? brand['user_id'] ?? brand['brand_id'])
+            ?.toString();
+    final campaignBrand = campaign['brand_name']
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    return (owner != null && owner == brandId) ||
+        (campaignBrand != null &&
+            campaignBrand == _brandName(brand)?.trim().toLowerCase());
+  }
+
+  num? _budget(Map<String, dynamic> item) =>
+      num.tryParse(item['budget_per_influencer']?.toString() ?? '');
+
   @override
   Widget build(BuildContext context) {
-    final query = _searchController.text.trim().toLowerCase();
-    final selectedCategory = _categories[_selectedCategoryIndex];
-
-    final filteredCampaigns = _campaigns.where((campaign) {
-      final matchesQuery = query.isEmpty ||
-          campaign['brandName'].toString().toLowerCase().contains(query) ||
-          campaign['type'].toString().toLowerCase().contains(query);
-      final matchesCategory =
-          _selectedCategoryIndex == 0 || campaign['category'] == selectedCategory;
-      return matchesQuery && matchesCategory;
+    final category = _categories[_selectedCategoryIndex].toLowerCase();
+    final campaigns = _campaigns.where((campaign) {
+      final value = (campaign['influencer_category'] ?? campaign['category'])
+          ?.toString()
+          .toLowerCase();
+      return _selectedCategoryIndex == 0 ||
+          (value?.contains(category) ?? false);
     }).toList();
+    if (_selectedCategoryIndex == 0) {
+      campaigns.sort((a, b) => (_budget(b) ?? 0).compareTo(_budget(a) ?? 0));
+    }
+    final brands = _selectedCategoryIndex == 0
+        ? _brands
+              .where(
+                (brand) => !campaigns.any((item) => _matchesBrand(item, brand)),
+              )
+              .toList()
+        : const <Map<String, dynamic>>[];
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -93,81 +186,21 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                 children: [
                   const SizedBox(height: 10),
 
-                  // Search Field Container
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    child: Container(
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: const Color(0xFFD8C7FF),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 14),
-                          const Icon(
-                            Icons.search,
-                            color: Color(0xFF9E9E9E),
-                            size: 22,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _searchController,
-                              onChanged: (val) {
-                                setState(() {});
-                              },
-                              style: const TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 14.5,
-                                color: Colors.black87,
-                              ),
-                              decoration: const InputDecoration(
-                                hintText: 'Search',
-                                hintStyle: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 14.5,
-                                  color: Color(0xFFBDBDBD),
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          ),
-                          if (_searchController.text.isNotEmpty)
-                            GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _searchController.clear();
-                                });
-                              },
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 12.0),
-                                child: Icon(
-                                  Icons.close,
-                                  size: 18,
-                                  color: Color(0xFF9E9E9E),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: CreatorSearchBar(
+                      controller: _searchController,
+                      onChanged: _search,
+                      onSubmitted: (query) => _search(query, immediately: true),
                     ),
                   ),
-
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 39),
 
                   // Filter Categories Bar
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
                     child: Container(
-                      height: 46,
-                      padding: const EdgeInsets.all(4),
+                      height: 41,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
@@ -216,33 +249,45 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 16),
-
-                  // Campaign List Result
+                  const SizedBox(height: 7),
                   Expanded(
-                    child: filteredCampaigns.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No campaigns found',
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 14,
-                                color: Colors.grey,
+                    child: _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : _error != null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_error!, textAlign: TextAlign.center),
+                                  TextButton(
+                                    onPressed: () => _search(
+                                      _searchController.text,
+                                      immediately: true,
+                                    ),
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
                               ),
                             ),
                           )
+                        : campaigns.isEmpty && brands.isEmpty
+                        ? const Center(child: Text('No results found'))
                         : ListView.separated(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 6,
-                            ),
-                            physics: const BouncingScrollPhysics(),
-                            itemCount: filteredCampaigns.length,
-                            separatorBuilder: (context, index) =>
-                                const SizedBox(height: 16),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            itemCount: campaigns.length + brands.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 12),
                             itemBuilder: (context, index) {
-                              final item = filteredCampaigns[index];
-                              return _buildCampaignCard(context, item);
+                              if (index < campaigns.length) {
+                                return _buildCampaignCard(campaigns[index]);
+                              }
+                              return _resultHeader(
+                                brands[index - campaigns.length],
+                              );
                             },
                           ),
                   ),
@@ -255,63 +300,117 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
     );
   }
 
-  Widget _buildCampaignCard(BuildContext context, Map<String, dynamic> item) {
-    final int applied = item['appliedCount'] ?? 12;
-    final int total = item['totalApplied'] ?? 100;
-    final double progress = (applied / total).clamp(0.0, 1.0);
+  Widget _resultHeader(Map<String, dynamic> item, {String? campaignName}) {
+    final standalone = campaignName == null;
+    final name = standalone
+        ? _brandName(item) ?? 'Brand'
+        : campaignName.trim().isEmpty
+        ? 'Campaign'
+        : campaignName.trim();
+    final logo = HomeApi.mediaUrl(
+      item['brand_logo'] ??
+          item['logo_url'] ??
+          item['profile_image'] ??
+          item['profile_picture_url'] ??
+          item['profile_image_url'],
+    );
+    final placeholder = const Icon(
+      Icons.business_outlined,
+      color: Colors.white,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFD3B5F8),
+        borderRadius: standalone ? BorderRadius.circular(10) : null,
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 24,
+            backgroundColor: const Color(0xFF714DA3),
+            child: logo == null
+                ? placeholder
+                : ClipOval(
+                    child: Image.network(
+                      logo,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => placeholder,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              name,
+              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCampaignCard(Map<String, dynamic> item) {
+    final applied = int.tryParse(
+      (item['applications_count'] ??
+              item['application_count'] ??
+              item['applied_count'] ??
+              item['influencers_applied'] ??
+              item['creator_applied_count'])
+          .toString(),
+    );
+    final total = int.tryParse(
+      (item['number_of_influencers'] ?? '').toString(),
+    );
+    final progress = applied != null && total != null && total > 0
+        ? (applied / total).clamp(0.0, 1.0)
+        : null;
+    final deliverables = [
+      if (_positiveCount(item['reels'])) 'Reel',
+      if (_positiveCount(item['stories'])) 'Story',
+      if (_positiveCount(item['posts'])) 'Post',
+    ].join(' / ');
+    final budget = _budget(item);
+    final amount = budget == null
+        ? '—'
+        : '₹ ${budget.toStringAsFixed(budget % 1 == 0 ? 0 : 2)}';
+    final deadline = DateTime.tryParse(item['deadline']?.toString() ?? '');
+    final now = DateTime.now();
+    final days = deadline == null
+        ? null
+        : DateTime.utc(
+            deadline.year,
+            deadline.month,
+            deadline.day,
+          ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final daysLeft = switch (days) {
+      null => 'No deadline',
+      < 0 => 'Closed',
+      0 => 'Due today',
+      1 => '1 day left',
+      _ => '$days days left',
+    };
+    final brand = _brands
+        .where((brand) => _matchesBrand(item, brand))
+        .firstOrNull;
 
     return Container(
       width: double.infinity,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: const Color(0xFFE2D9FF),
-          width: 1.2,
-        ),
+        color: const Color(0xFFF6F0FD),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFC9C2D1)),
       ),
       child: Column(
         children: [
-          // Header Shaded Box with Logo and Name
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: const BoxDecoration(
-              color: Color(0xFFE9D5FF),
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(16.8),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: const BoxDecoration(
-                    color: Colors.black,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.sports_soccer,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  item['brandName'] ?? 'Nike',
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.black,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _resultHeader({
+            ...?brand,
+            ...item,
+          }, campaignName: item['campaign_name']?.toString() ?? ''),
 
           // Divider
           const Divider(height: 1, color: Color(0xFFE2D9FF), thickness: 1.2),
@@ -346,16 +445,17 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                     ),
                     child: Row(
                       children: [
-                        Text(
-                          '${item['type'] ?? 'Reel'}   ',
-                          style: const TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 13,
-                            color: Colors.black87,
+                        if (deliverables.isNotEmpty) ...[
+                          Flexible(
+                            child: Text(
+                              deliverables,
+                              style: const TextStyle(fontSize: 13),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                        ],
                         Text(
-                          item['amount'] ?? '₹ 2000',
+                          amount,
                           style: const TextStyle(
                             fontFamily: 'Poppins',
                             fontSize: 14,
@@ -387,7 +487,7 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          item['daysLeft'] ?? '3 Days left',
+                          daysLeft,
                           style: const TextStyle(
                             fontFamily: 'Poppins',
                             fontSize: 13,
@@ -434,7 +534,11 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              '$applied/$total Applied',
+                              applied == null
+                                  ? 'Count unavailable'
+                                  : total == null || total <= 0
+                                  ? '$applied Applied'
+                                  : '$applied/$total Applied',
                               style: const TextStyle(
                                 fontFamily: 'Poppins',
                                 fontSize: 11.5,
@@ -445,17 +549,18 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            minHeight: 6,
-                            backgroundColor: const Color(0xFFE9D5FF),
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              Color(0xFF7C3AED),
+                        if (progress != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 6,
+                              backgroundColor: const Color(0xFFE9D5FF),
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Color(0xFF7C3AED),
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -481,20 +586,17 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
                         ),
                         const SizedBox(height: 8),
                         GestureDetector(
-                          onTap: () {
-                            Get.to(
-                              () => CampaignDetailsScreen(
-                                brandName: item['brandName'] ?? 'Nike',
-                                category: item['category'] ?? 'Lifestyle',
-                                imagePath: item['logoPath'] ??
-                                    'assets/images/bancy.png',
-                                followers: '10K',
-                                reel: 'Reel 2',
-                                story: 'Story 1',
-                                post: 'Post 1',
-                              ),
-                            );
-                          },
+                          onTap: _campaignId(item) == null
+                              ? null
+                              : () async {
+                                  if (!await AuthApi.validateStoredSession() ||
+                                      !mounted) {
+                                    return;
+                                  }
+                                  Get.to(
+                                    () => CampaignDetailsScreen(campaign: item),
+                                  );
+                                },
                           behavior: HitTestBehavior.opaque,
                           child: Container(
                             height: 36,
@@ -523,6 +625,72 @@ class _CreatorSearchScreenState extends State<CreatorSearchScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  bool _positiveCount(Object? value) =>
+      (num.tryParse(value?.toString() ?? '') ?? 0) > 0;
+}
+
+class CreatorSearchBar extends StatelessWidget {
+  const CreatorSearchBar({
+    super.key,
+    this.onTap,
+    this.controller,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final VoidCallback? onTap;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.all(Radius.circular(12));
+    const hintStyle = TextStyle(fontSize: 15, color: Color(0xFF9E9E9E));
+    return Material(
+      color: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: Color(0xFFBD97F0)),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: SizedBox(
+          height: 47,
+          child: Row(
+            children: [
+              const SizedBox(width: 22),
+              const Icon(Icons.search, color: Color(0xFF797375), size: 21),
+              const SizedBox(width: 6),
+              Expanded(
+                child: onTap != null
+                    ? const Text('Search', style: hintStyle)
+                    : TextField(
+                        controller: controller,
+                        onChanged: onChanged,
+                        onSubmitted: onSubmitted,
+                        textInputAction: TextInputAction.search,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: Colors.black,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: 'Search',
+                          hintStyle: hintStyle,
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.only(right: 16),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

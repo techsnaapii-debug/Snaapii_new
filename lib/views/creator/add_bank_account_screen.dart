@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'account_added_screen.dart';
 import '../../services/wallet_api.dart';
 import '../../services/auth_api.dart';
 
 class AddBankAccountScreen extends StatefulWidget {
-  const AddBankAccountScreen({super.key});
+  const AddBankAccountScreen({super.key, this.returnToWithdrawal = false});
+  final bool returnToWithdrawal;
 
   @override
   State<AddBankAccountScreen> createState() => _AddBankAccountScreenState();
@@ -45,7 +47,12 @@ class _AddBankAccountScreenState extends State<AddBankAccountScreen> {
         holderName: holder,
       );
       if (mounted)
-        Get.off(() => const AccountAddedScreen(accountType: 'Bank Account'));
+        Get.off(
+          () => AccountAddedScreen(
+            accountType: 'Bank Account',
+            returnToWithdrawal: widget.returnToWithdrawal,
+          ),
+        );
     } on ApiException catch (error) {
       if (mounted) _show(error.message);
     } finally {
@@ -97,11 +104,7 @@ class _AddBankAccountScreenState extends State<AddBankAccountScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 22,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(

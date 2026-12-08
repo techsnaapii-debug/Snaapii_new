@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class MediaKitEditScreen extends StatefulWidget {
   const MediaKitEditScreen({super.key});
@@ -70,11 +71,7 @@ class _MediaKitEditScreenState extends State<MediaKitEditScreen> {
                           vertical: 4.0,
                           horizontal: 2.0,
                         ),
-                        child: Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          color: Color(0xFF6B4EFF),
-                          size: 20,
-                        ),
+                        child: AppBackIcon(),
                       ),
                     ),
                     const SizedBox(width: 10),

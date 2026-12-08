@@ -2,6 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
+import '../../services/home_api.dart';
+import '../../services/automation_api.dart';
+import '../../services/auth_api.dart';
 import 'creator_home_screen.dart';
 
 class GoLiveScreen extends StatefulWidget {
@@ -9,6 +13,7 @@ class GoLiveScreen extends StatefulWidget {
   final Map<String, dynamic>? selectedMedia;
   final Map<String, dynamic>? instagramProfile;
   final String automationTitle;
+  final CommentAutomationDraft? commentDraft;
 
   const GoLiveScreen({
     super.key,
@@ -16,6 +21,7 @@ class GoLiveScreen extends StatefulWidget {
     this.selectedMedia,
     this.instagramProfile,
     this.automationTitle = 'Comment Automation',
+    this.commentDraft,
   });
 
   @override
@@ -25,6 +31,46 @@ class GoLiveScreen extends StatefulWidget {
 class _GoLiveScreenState extends State<GoLiveScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  bool _isCreating = false;
+
+  Future<void> _createAndGoLive() async {
+    final draft = widget.commentDraft;
+    if (draft == null || _isCreating) return;
+    setState(() => _isCreating = true);
+    try {
+      await AutomationApi.createComment(draft);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Could not create automation',
+        error.message,
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 4),
+      );
+      return;
+    } catch (error, stackTrace) {
+      debugPrint('Comment automation request failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      Get.snackbar(
+        'Could not create automation',
+        error.toString(),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 5),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _isCreating = false);
+    }
+
+    if (!mounted) return;
+    Get.offAll(() => const CreatorHomeScreen());
+    Get.snackbar(
+      'Automation created',
+      'Your comment automation is live on Instagram.',
+      snackPosition: SnackPosition.BOTTOM,
+    );
+  }
 
   @override
   void dispose() {
@@ -94,13 +140,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
 
   Widget _profileAvatar(double radius) {
     final imageUrl = _profileImageUrl;
+    if (imageUrl == null) return const SizedBox.shrink();
     return CircleAvatar(
       radius: radius,
-      backgroundColor: const Color(0xFFEDE9FE),
-      backgroundImage: imageUrl == null ? null : NetworkImage(imageUrl),
-      child: imageUrl == null
-          ? const Icon(Icons.person, color: Color(0xFF6B4EFF))
-          : null,
+      backgroundImage: NetworkImage(
+        imageUrl,
+        headers: HomeApi.instagramImageHeaders,
+      ),
     );
   }
 
@@ -131,11 +177,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -229,14 +271,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
                     child: GestureDetector(
-                      onTap: () {
-                        Get.offAll(() => const CreatorHomeScreen());
-                        Get.snackbar(
-                          'Automation created',
-                          'Your comment automation is ready to go live.',
-                          snackPosition: SnackPosition.BOTTOM,
-                        );
-                      },
+                      onTap: _isCreating ? null : _createAndGoLive,
                       behavior: HitTestBehavior.opaque,
                       child: Container(
                         width: double.infinity,
@@ -258,16 +293,25 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                             ),
                           ],
                         ),
-                        child: const Center(
-                          child: Text(
-                            'Go Live',
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
+                        child: Center(
+                          child: _isCreating
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text(
+                                  'Go Live',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
                         ),
                       ),
                     ),
@@ -465,9 +509,9 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
+                            children: [
                               Text(
-                                'Riya',
+                                _username,
                                 style: TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 12,
@@ -486,8 +530,10 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                               ),
                             ],
                           ),
-                          const Text(
-                            'Link',
+                          Text(
+                            widget.commentDraft?.dmLinkTitle.isNotEmpty == true
+                                ? widget.commentDraft!.dmLinkTitle
+                                : 'Instagram post',
                             style: TextStyle(
                               fontFamily: 'Poppins',
                               fontSize: 11,
@@ -528,9 +574,9 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              children: const [
+                              children: [
                                 Text(
-                                  'Riya',
+                                  _username,
                                   style: TextStyle(
                                     fontFamily: 'Poppins',
                                     fontSize: 12,
@@ -550,10 +596,10 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                               ],
                             ),
                             RichText(
-                              text: const TextSpan(
+                              text: TextSpan(
                                 children: [
                                   TextSpan(
-                                    text: '@Riya ',
+                                    text: '@$_username ',
                                     style: TextStyle(
                                       fontFamily: 'Poppins',
                                       fontSize: 11,
@@ -562,7 +608,17 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
                                     ),
                                   ),
                                   TextSpan(
-                                    text: 'Check Your DM',
+                                    text:
+                                        widget
+                                                .commentDraft
+                                                ?.publicReplies
+                                                .isNotEmpty ==
+                                            true
+                                        ? widget
+                                              .commentDraft!
+                                              .publicReplies
+                                              .first
+                                        : 'Thanks for your comment.',
                                     style: TextStyle(
                                       fontFamily: 'Poppins',
                                       fontSize: 11,
@@ -592,6 +648,58 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
   }
 
   Widget _buildSlide3() {
+    final draft = widget.commentDraft;
+    final conversation = <Widget>[
+      if (draft?.openingMessageEnabled == true) ...[
+        _buildIncomingBubble(
+          text: draft!.openingMessageText,
+          actionButtons: [
+            _buildPillActionButton(draft.openingMessageButtonText),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _buildOutgoingBubble(draft.openingMessageButtonText),
+        const SizedBox(height: 8),
+      ],
+      if (draft?.askToFollowEnabled == true) ...[
+        _buildIncomingBubble(
+          text: draft!.followPromptText,
+          actionButtons: [
+            _buildPillActionButton(draft.visitProfileButtonText),
+            const SizedBox(height: 4),
+            _buildPillActionButton(draft.imFollowingButtonText),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _buildOutgoingBubble(draft.imFollowingButtonText),
+        const SizedBox(height: 8),
+      ],
+      _buildIncomingBubble(
+        imageWidget: widget.selectedImage == null
+            ? null
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.file(
+                  widget.selectedImage!,
+                  height: 60,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+        text: draft?.dmMessage ?? '',
+        actionButtons: draft?.dmLink.isNotEmpty == true
+            ? [
+                _buildPillActionButton(
+                  draft?.dmLinkTitle.isNotEmpty == true
+                      ? draft!.dmLinkTitle
+                      : 'Open Link',
+                ),
+              ]
+            : const [],
+      ),
+      const SizedBox(height: 8),
+    ];
+
     return Container(
       color: Colors.white,
       child: Column(
@@ -607,52 +715,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
               physics: const BouncingScrollPhysics(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildIncomingBubble(
-                    text:
-                        "Hey there!\nThanks a lot for reaching out really excited to see your interest. You're just one step away from getting everything you need. Tap below and I'll send the details right now",
-                    actionButtons: [_buildPillActionButton('Send me the link')],
-                  ),
-                  const SizedBox(height: 8),
-
-                  _buildOutgoingBubble('Send me the link'),
-                  const SizedBox(height: 8),
-
-                  _buildIncomingBubble(
-                    text:
-                        "Before I send you the details\nPlease follow the profile first,then tap \"I'm following\" below to continue",
-                    actionButtons: [
-                      _buildPillActionButton('Visit Profile'),
-                      const SizedBox(height: 4),
-                      _buildPillActionButton("I'm following"),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-
-                  _buildOutgoingBubble("I'm following"),
-                  const SizedBox(height: 8),
-
-                  _buildIncomingBubble(
-                    imageWidget: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: widget.selectedImage != null
-                          ? Image.file(
-                              widget.selectedImage!,
-                              height: 60,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                            )
-                          : _selectedMediaImage(
-                              height: 60,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                            ),
-                    ),
-                    text: 'Hey\nThanks for texting, Here is the link',
-                    actionButtons: [_buildPillActionButton('Click Here')],
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                children: conversation,
               ),
             ),
           ),

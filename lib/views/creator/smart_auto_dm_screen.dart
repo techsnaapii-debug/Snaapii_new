@@ -7,6 +7,7 @@ import 'story_automation_screen.dart';
 import 'autoreply_automation_screen.dart';
 import 'package:snaapii/widgets/creator_widget/live_automation_preview_slides.dart';
 import 'package:snaapii/widgets/creator_widget/smart_auto_tab_bar.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 
 class SmartAutoDmScreen extends StatefulWidget {
   final int initialTab;
@@ -66,11 +67,7 @@ class _SmartAutoDmScreenState extends State<SmartAutoDmScreen> {
                             GestureDetector(
                               onTap: () => Get.back(),
                               behavior: HitTestBehavior.opaque,
-                              child: const Icon(
-                                Icons.arrow_back_ios_new,
-                                color: Color(0xFF6B4EFF),
-                                size: 20,
-                              ),
+                              child: const AppBackIcon(),
                             ),
                             const SizedBox(width: 12),
                             const Text(

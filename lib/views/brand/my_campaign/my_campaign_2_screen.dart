@@ -11,10 +11,12 @@ import 'campaign_details_screen.dart';
 import '../../../services/campaign_api.dart';
 import '../../../services/auth_api.dart';
 import '../../../services/home_api.dart';
+import '../../../models/campaign_draft.dart';
+import '../../../services/collaboration_api.dart';
+import '../../shared/campaign_sample_video.dart';
 
 class MyCampaign2Screen extends StatefulWidget {
   final String initialTab;
-  static bool isDraftSaved = false;
 
   const MyCampaign2Screen({super.key, this.initialTab = 'Published'});
 
@@ -26,7 +28,10 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
   int _selectedTabIndex = 1;
   late String _activeCampaignTab;
   List<Map<String, dynamic>> _campaigns = const [];
+  Map<String, int> _applicationCounts = const {};
+  bool _applicationCountsAvailable = false;
   bool _isLoading = true;
+  int _campaignLoadVersion = 0;
 
   @override
   void initState() {
@@ -35,16 +40,56 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
     _loadCampaigns();
   }
 
-  Future<void> _loadCampaigns() async {
+  String? _statusForTab(String tab) {
+    switch (tab.toLowerCase()) {
+      case 'draft':
+        return 'draft';
+      case 'pending':
+        return 'pending';
+      case 'reject':
+      case 'rejected':
+        return 'rejected';
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _loadCampaigns({String? tab}) async {
+    final requestedTab = tab ?? _activeCampaignTab;
+    final loadVersion = ++_campaignLoadVersion;
+    if (mounted) setState(() => _isLoading = true);
     try {
-      final campaigns = await CampaignApi.mine();
-      if (mounted) {
-        setState(() => _campaigns = campaigns);
+      final campaigns = await CampaignApi.mine(
+        status: _statusForTab(requestedTab),
+      );
+      List<Map<String, dynamic>> applications = const [];
+      var countsAvailable = false;
+      try {
+        applications = await CollaborationApi.applications();
+        countsAvailable = true;
+      } on ApiException {
+        // Keep campaign cards visible while making unavailable counts explicit.
+      }
+      final counts = <String, int>{};
+      for (final application in applications) {
+        final status = CollaborationApi.applicationStatus(application);
+        if (status == 'rejected') continue;
+        final campaignId = application['campaign_id']?.toString();
+        if (campaignId != null && campaignId.isNotEmpty) {
+          counts.update(campaignId, (count) => count + 1, ifAbsent: () => 1);
+        }
+      }
+      if (mounted && loadVersion == _campaignLoadVersion) {
+        setState(() {
+          _campaigns = campaigns;
+          _applicationCounts = counts;
+          _applicationCountsAvailable = countsAvailable;
+        });
       }
     } on ApiException {
       // Preserve an empty state when a deployed backend has no campaigns yet.
     } finally {
-      if (mounted) {
+      if (mounted && loadVersion == _campaignLoadVersion) {
         setState(() => _isLoading = false);
       }
     }
@@ -60,7 +105,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
       if (status == 'pending') {
         return value == 'pending';
       }
-      if (status == 'reject') {
+      if (status == 'reject' || status == 'rejected') {
         return value == 'reject' || value == 'rejected';
       }
       return value == 'draft';
@@ -140,10 +185,10 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      _buildSegmentTab('Draft'),
-                                      _buildSegmentTab('Pending'),
                                       _buildSegmentTab('Published'),
-                                      _buildSegmentTab('Reject'),
+                                      _buildSegmentTab('Pending'),
+                                      _buildSegmentTab('Rejected'),
+                                      _buildSegmentTab('Draft'),
                                     ],
                                   ),
                                 ),
@@ -156,12 +201,19 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                                   ),
                                 )
                               else if (_visibleCampaigns.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16.0,
-                                  ),
-                                  child: _buildPendingCampaignCard(
-                                    _visibleCampaigns.first,
+                                Expanded(
+                                  child: ListView.separated(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16.0,
+                                      vertical: 4,
+                                    ),
+                                    itemCount: _visibleCampaigns.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(height: 14),
+                                    itemBuilder: (context, index) =>
+                                        _buildPendingCampaignCard(
+                                          _visibleCampaigns[index],
+                                        ),
                                   ),
                                 )
                               else ...[
@@ -216,6 +268,7 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
           setState(() {
             _activeCampaignTab = title;
           });
+          _loadCampaigns(tab: title);
         },
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -271,11 +324,9 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
             GestureDetector(
               onTap: () => setState(() => _selectedTabIndex = 1),
               child: _buildNavIcon(
-                HomeScreen.isCreatorRole
-                    ? 'assets/images/explore_icon.png'
-                    : 'assets/images/create_compaign_icon.png',
+                'assets/images/create_compaign_icon.png',
                 isActive: _selectedTabIndex == 1,
-                width: HomeScreen.isCreatorRole ? 22 : 26,
+                width: 26,
                 height: 20,
               ),
             ),
@@ -358,135 +409,161 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
   }
 
   Widget _buildPendingCampaignCard(Map<String, dynamic> campaign) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9F8FF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFD6C8FF), width: 1.5),
+    final imageUrl = HomeApi.campaignImageUrl(campaign['campaign_image']);
+    const placeholder = SizedBox(
+      height: 160,
+      child: ColoredBox(
+        color: Color(0xFFEDE8FF),
+        child: Icon(Icons.image_outlined, color: Color(0xFF9E8EFE)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: HomeApi.mediaUrl(campaign['campaign_image']) == null
-                  ? Image.asset(
-                      'assets/images/banner_3.jpg',
-                      height: 160,
-                      fit: BoxFit.cover,
-                    )
-                  : Image.network(
-                      HomeApi.mediaUrl(campaign['campaign_image'])!,
-                      height: 160,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
+    );
+    final isDraft = _activeCampaignTab.toLowerCase() == 'draft';
+    final campaignId = (campaign['id'] ?? campaign['campaign_id'])?.toString();
+    final applications = campaignId == null
+        ? null
+        : _applicationCounts[campaignId] ?? 0;
+    final creatorGoal =
+        int.tryParse(campaign['number_of_influencers']?.toString() ?? '') ?? 0;
+    final progress = applications == null || creatorGoal <= 0
+        ? 0.0
+        : (applications / creatorGoal).clamp(0.0, 1.0).toDouble();
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        if (!await AuthApi.validateStoredSession() || !mounted) return;
+        if (isDraft) {
+          CampaignDraft.current.loadFromCampaign(campaign);
+          Get.to(() => const BasicDetailsScreen());
+        } else {
+          await Get.to(() => CampaignDetailsScreen(campaign: campaign));
+          if (mounted) await _loadCampaigns();
+        }
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9F8FF),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFD6C8FF), width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: imageUrl == null
+                    ? placeholder
+                    : Image.network(
+                        imageUrl,
+                        height: 160,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => placeholder,
+                      ),
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      campaign['campaign_name']?.toString() ?? 'Campaign',
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black,
+            CampaignSampleVideo(url: campaign['sample_video']),
+            Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        campaign['campaign_name']?.toString() ?? 'Campaign',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.black,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEBE8FC),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Image.asset(
+                              'assets/images/money_icon.png',
+                              width: 20,
+                              height: 20,
+                              color: const Color(0xFF9E8EFE),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '₹ ${campaign['budget_per_influencer'] ?? 0}',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  Text(
+                    'Influencer Required: ${campaign['number_of_influencers'] ?? 0}',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFB18CFF),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEBE8FC),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: progress,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF9E8EFE),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
                       ),
                     ),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEBE8FC),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Image.asset(
-                            'assets/images/money_icon.png',
-                            width: 20,
-                            height: 20,
-                            color: const Color(0xFF9E8EFE),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '₹ ${campaign['budget_per_influencer'] ?? 0}',
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.black,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                Text(
-                  'Influencer Required: ${campaign['number_of_influencers'] ?? 0}',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFB18CFF),
                   ),
-                ),
-                const SizedBox(height: 8),
+                  const SizedBox(height: 8),
 
-                Container(
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEBE8FC),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: 0,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF9E8EFE),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
+                  Text(
+                    !_applicationCountsAvailable || applications == null
+                        ? 'Application count unavailable'
+                        : '$applications of $creatorGoal influencers found',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF888888),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
+                  const SizedBox(height: 16),
 
-                Text(
-                  '0 of ${campaign['number_of_influencers'] ?? 0} influencers found',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF888888),
-                  ),
-                ),
-                const SizedBox(height: 16),
+                  _buildCardPills(campaign),
 
-                _buildCardPills(campaign),
+                  const SizedBox(height: 16),
 
-                const SizedBox(height: 16),
-
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: () {
-                      Get.to(() => const CampaignDetailsScreen());
-                    },
+                  Align(
+                    alignment: Alignment.centerRight,
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: const BoxDecoration(
@@ -500,11 +577,11 @@ class _MyCampaign2ScreenState extends State<MyCampaign2Screen> {
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

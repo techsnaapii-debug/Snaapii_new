@@ -5,6 +5,7 @@ import 'package:snaapii/widgets/creator_widget/automation_action_button.dart';
 import 'package:snaapii/widgets/creator_widget/automation_active_card.dart';
 import 'package:snaapii/widgets/creator_widget/automation_stat_card.dart';
 import 'package:snaapii/widgets/creator_widget/shoe_collection_card.dart';
+import 'package:snaapii/widgets/app_back_icon.dart';
 import 'comment_automation_screen.dart';
 
 class CommentShoeCollectionScreen extends StatelessWidget {
@@ -37,11 +38,7 @@ class CommentShoeCollectionScreen extends StatelessWidget {
                         GestureDetector(
                           onTap: () => Get.back(),
                           behavior: HitTestBehavior.opaque,
-                          child: const Icon(
-                            Icons.arrow_back_ios_new,
-                            color: Color(0xFF6B4EFF),
-                            size: 20,
-                          ),
+                          child: const AppBackIcon(),
                         ),
                         const SizedBox(width: 12),
                         const Text(

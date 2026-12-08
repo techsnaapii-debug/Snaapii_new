@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../services/auth_api.dart';
+import '../../../services/notification_service.dart';
 import '../../../widgets/custom_button.dart';
+import '../../creator/creator_home_screen.dart';
+import 'home_screen.dart';
 import 'login_screen.dart';
 
 class CreateAccountScreen extends StatefulWidget {
@@ -74,9 +79,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         password: password,
         isCreator: widget.isCreator,
       );
+      unawaited(NotificationService.registerCurrentToken());
       if (!mounted) return;
-      Get.off(() => LoginScreen(isCreator: widget.isCreator));
-      Get.snackbar('Account created', 'Please log in with your new account.');
+      Get.offAll(
+        () => widget.isCreator ? const CreatorHomeScreen() : const HomeScreen(),
+      );
     } on ApiException catch (error) {
       if (mounted) {
         _showMessage(error.message);
